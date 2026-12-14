@@ -28,7 +28,7 @@ from app.prompts import (  # noqa: E402
     build_diagnosis_prompt,
 )
 
-SQLITE_PATH = (
+DEFAULT_SQLITE_PATH = (
     REPO_ROOT.parent
     / "data"
     / "H4B S1_Round 2_Topic 2_dataset"
@@ -36,6 +36,11 @@ SQLITE_PATH = (
     / "data"
     / "revenue_assurance.sqlite"
 )
+
+
+def _resolve_sqlite_path() -> Path:
+    env_path = os.getenv("SQLITE_DB_PATH") or os.getenv("SOURCE_DB_PATH")
+    return Path(env_path).expanduser() if env_path else DEFAULT_SQLITE_PATH
 
 
 class RemediationDiagnosis(BaseModel):
@@ -57,20 +62,21 @@ class RemediationDiagnosis(BaseModel):
 
 def load_sample_case(order_id: str = "ORD-00373") -> dict:
     """Load a real order + payment + merchant snippet from SQLite (raw PII before masking)."""
-    if not SQLITE_PATH.exists():
+    sqlite_path = _resolve_sqlite_path()
+    if not sqlite_path.exists():
         return {
             "order_id": order_id,
             "merchant_id": "MCH-011",
-            "customer_name": "Cao Khánh Linh",
-            "customer_phone_masked": "099***471",
+            "customer_name": "Khách Hàng Mẫu",
+            "customer_phone_masked": "090***000",
             "gmv_vnd": 999000,
             "root_cause_code": "DUPLICATE_CAPTURE",
-            "open_exposure_vnd": -931000,
+            "open_exposure_vnd": -922807,
             "is_exception": 1,
-            "evidence": {"payment_ids": ["PAY-000368", "PAY-000369"], "payer_name": "CAO KHANH LINH"},
+            "evidence": {"payment_ids": ["PAY-000368", "PAY-000369"], "payer_name": "KHACH HANG MAU"},
         }
 
-    conn = sqlite3.connect(f"file:{SQLITE_PATH}?mode=ro", uri=True)
+    conn = sqlite3.connect(f"file:{sqlite_path}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     try:
         order = dict(
@@ -105,7 +111,7 @@ def load_sample_case(order_id: str = "ORD-00373") -> dict:
         engine_facts.setdefault("root_cause_code", "DUPLICATE_CAPTURE")
         engine_facts.setdefault("is_exception", 1)
         engine_facts["open_exposure_vnd"] = (
-            -sum(int(p["amount_vnd"]) for p in payments[1:]) if len(payments) > 1 else -931000
+            -sum(int(p["net_vnd"]) for p in payments[1:]) if len(payments) > 1 else -922807
         )
     finally:
         conn.close()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import sys
 from pathlib import Path
@@ -27,7 +28,7 @@ from app.pii_guard import (  # noqa: E402
     mask_pii,
 )
 
-SQLITE_PATH = (
+DEFAULT_SQLITE_PATH = (
     REPO_ROOT.parent
     / "data"
     / "H4B S1_Round 2_Topic 2_dataset"
@@ -37,11 +38,17 @@ SQLITE_PATH = (
 )
 
 
+def _resolve_sqlite_path() -> Path:
+    env_path = os.getenv("SQLITE_DB_PATH") or os.getenv("SOURCE_DB_PATH")
+    return Path(env_path).expanduser() if env_path else DEFAULT_SQLITE_PATH
+
+
 @pytest.fixture(scope="module")
 def db_conn() -> sqlite3.Connection:
-    if not SQLITE_PATH.exists():
-        pytest.skip(f"Local SQLite dataset not present at {SQLITE_PATH}")
-    conn = sqlite3.connect(f"file:{SQLITE_PATH}?mode=ro", uri=True)
+    sqlite_path = _resolve_sqlite_path()
+    if not sqlite_path.exists():
+        pytest.skip(f"Local SQLite dataset not present at {sqlite_path}")
+    conn = sqlite3.connect(f"file:{sqlite_path}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     yield conn
     conn.close()
