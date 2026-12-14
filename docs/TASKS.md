@@ -18,12 +18,15 @@
 - [x] `HealthController.java` (`GET /api/health`), `DiscoveryController.java` (`/api/discovery/*`) & `OpenApiConfig.java` (Swagger UI tại `/swagger-ui.html`).
 - [x] `ReadOnlyAndExtractTest.java`: **5/5 JUnit 5 tests PASS** (`mode=ro` chặn ghi, 4 câu SQL khớp tổng DB, trích xuất đủ bản ghi, xuất Excel hợp lệ, Swagger UI & Discovery API `200 OK`).
 
-### Bước 1B — Deterministic Reconciliation Engine Phụ lục A (Làm sau Bước 1A)
-- [ ] Cấu hình `app_state.sqlite` + append-only SQL migration khởi tạo 4 bảng (`reconciliation_cases`, `approval_requests`, `audit_logs`, `merchant_consents`).
-- [ ] Viết `SandboxCalendar.java`: T2–T6, **trừ `02/09/2026`**, xử lý `cutoff_hour`, COD SLA `7` ngày làm việc từ `order_time`, `grace_business_days = 1` tại `2026-12-02`.
-- [ ] Viết `ContractFeeCalculator.java`: công thức **`(amt * bps + 5000) // 10000`**, VAT, tra `[effective_from, effective_to]` (gồm mốc MoMo `15/10/2026`), chọn `CARD_DOM` / `CARD_INT` (fallback `CARD_DOM` kèm cờ `rail_assumed_domestic`).
-- [ ] Viết `KeyResolver.java` (4 khóa nối chuẩn + `strip()` + ưu tiên `provider_order_ref` + tách `adjustment` & non-sales) và `RootCauseClassifier.java` (22 mã lỗi, `cash_drawer_daily`, `TRANSFER_UNMATCHED`, `open_exposure_vnd`, phân giỏ Đỏ/Vàng/Xanh).
-- [ ] Viết & chạy JUnit 5 `PracticeSetVerificationTest.java`: xác minh khớp **50/50 đơn** `practice_t2_payouts.csv` và 3 case mẫu (`ORD-00047`, `ORD-00373`, `ORD-02186`).
+### Bước 1B — Deterministic Engine Phụ lục A & Kiểm chứng 50/50 Practice Set (Đã xong & kiểm thử)
+- **Phạm vi & Quy tắc:** Bám sát `docs/SDA.md`, `backend/AGENT_RULE.md` (`JdbcClient`, `strip()`/`safeLong()`/`safeDate()`, **0 dòng hardcode**, **Zero-Arithmetic LLM**), cài đặt bằng Java 21 + JUnit 5 (chưa push Git).
+- [x] `.env.example`, `.env`, `backend/src/main/resources/application.yml`: bổ sung `PRACTICE_SET_PATH` (`app.practice-set-path`).
+- [x] `domain/model/` (`OrderRecord`, `MerchantRecord`, `PaymentRecord`, `ContractRecord`, `SlaPolicyRecord`, `SettlementLineRecord`, `AppendixAEntitlementResult`) & mở rộng `JdbcValueHelper` (`safeDateTime`, `safeLongOrZero`, `safeIntOrZero`) + `SourceReadRepository` typed loaders.
+- [x] `SandboxCalendar.java`: T2–T6, **trừ `2026-09-02`**, `cutoff_hour`, COD SLA `7` ngày làm việc từ `order_time`, `grace_business_days = 1` tại `2026-12-02`.
+- [x] `ContractFeeCalculator.java`: **`(amt * bps + 5000) // 10000`**, `calcVatVnd()`, tra `effective_from <= txn_date <= effective_to` (bắt mốc MoMo `2026-10-15`), tách `CARD_DOM`/`CARD_INT` (fallback `CARD_DOM` với cờ `railIndeterminate`/`railAssumedDomestic`).
+- [x] `KeyResolver.java` & `AppendixAEngineService.java`: chuẩn hóa 4 khóa nối (`strip()`, ưu tiên `provider_order_ref`, loại `adjustment` không gắn đơn).
+- [x] `PracticeSetVerificationTest.java`: **7/7 JUnit 5 tests PASS** (`PracticeSetVerificationTest`: 2/2, `ReadOnlyAndExtractTest`: 5/5) — khớp **50/50 đơn (100%)** `practice_t2_payouts.csv` không hardcode.
+- [x] Xuất báo cáo `DABK-Workspace/returns/ms1/practice-set-test-report.md`.
 
 ## Giai đoạn 2: REST API, Maker-Checker & Audit (`backend/`)
 - [ ] Cài đặt `TenantFilter.java`: đối chiếu `X-Active-Merchant-Id` với `{merchantId}` (lệch → **`403 Forbidden`**).

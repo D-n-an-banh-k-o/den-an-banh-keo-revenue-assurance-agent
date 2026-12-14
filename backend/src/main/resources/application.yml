@@ -16,3 +16,4 @@ app:
   source-db-path: ${SOURCE_DB_PATH:../../../H4B S1_Round 2_Topic 2_dataset/ai-merchant-revenue-assurance/data/revenue_assurance.sqlite}
   app-state-db-path: ${APP_STATE_DB_PATH:../output/app_state.sqlite}
   extract-output-path: ${EXTRACT_OUTPUT_PATH:../output/raw-demo-orders-extract.xlsx}
+  practice-set-path: ${PRACTICE_SET_PATH:../../../H4B S1_Round 2_Topic 2_dataset/ai-merchant-revenue-assurance/practice_set/practice_t2_payouts.csv}

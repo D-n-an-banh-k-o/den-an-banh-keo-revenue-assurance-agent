@@ -3,6 +3,7 @@ package com.dabk.revenueassurance.export;
 import com.dabk.revenueassurance.repository.DiscoveryQueryRepository;
 import com.dabk.revenueassurance.repository.SourceReadRepository;
 import com.dabk.revenueassurance.repository.SourceReadRepository.TableData;
+import com.dabk.revenueassurance.security.PiiMasker;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -35,14 +36,17 @@ public class ExcelExtractService {
 
     private final SourceReadRepository sourceReadRepository;
     private final DiscoveryQueryRepository discoveryQueryRepository;
+    private final PiiMasker piiMasker;
     private final Path defaultOutputPath;
 
     public ExcelExtractService(
             SourceReadRepository sourceReadRepository,
             DiscoveryQueryRepository discoveryQueryRepository,
+            PiiMasker piiMasker,
             @Value("${app.extract-output-path}") String outputPath) {
         this.sourceReadRepository = sourceReadRepository;
         this.discoveryQueryRepository = discoveryQueryRepository;
+        this.piiMasker = piiMasker;
         this.defaultOutputPath = Path.of(outputPath).toAbsolutePath().normalize();
     }
 
@@ -193,7 +197,7 @@ public class ExcelExtractService {
             Row row = sheet.createRow(rowIdx++);
             for (int c = 0; c < table.columns().size(); c++) {
                 String col = table.columns().get(c);
-                Object val = dataRow.get(col);
+                Object val = piiMasker.maskField(col, dataRow.get(col));
                 if (val == null) {
                     continue;
                 }

@@ -3,23 +3,26 @@
 > Cập nhật qua lệnh `/handoff`. Giữ tài liệu **dưới 150 dòng**.
 
 ## Current Focus
-- Hoàn tất **Bước 1A (Base Spring Boot + `mode=ro` + 4 SQL khám phá DB + xuất `raw-demo-orders-extract.xlsx`)**.
-- Sẵn sàng chuyển sang **Bước 1B**: Deterministic Engine Phụ lục A (`SandboxCalendar`, `ContractFeeCalculator`, `KeyResolver`, `RootCauseClassifier`) và đối soát 50/50 đơn `practice_t2_payouts.csv`.
+- Hoàn tất **Bước 1B: Deterministic Engine Phụ lục A** (`SandboxCalendar`, `ContractFeeCalculator`, `KeyResolver`, `AppendixAEngineService`) đạt **50/50 Pass** trên `practice_t2_payouts.csv`.
+- Sẵn sàng chuyển sang **Bước 1C**: `app_state.sqlite` migration + `RootCauseClassifier` (22 mã lỗi, `cash_drawer_daily`, `TRANSFER_UNMATCHED`, `open_exposure_vnd`, phân giỏ Đỏ/Vàng/Xanh).
 
 ## Completed
-- Hoàn thiện bộ khung quản trị & `.gitignore` (chặn `*.sqlite`, `*.db`, `data/`, `reference/`, `practice_set/`, `output/`, `*.xlsx`, `.env`).
-- Dựng xong base Spring Boot 3.4.1 (`backend/`) kèm Maven Wrapper (`mvnw`, `mvnw.cmd`), `DataSourceConfig` (`mode=ro`), `JdbcValueHelper`, `SourceReadRepository`, `DiscoveryQueryRepository`, `ExcelExtractService`, `ExtractCliRunner`, `HealthController`, `DiscoveryController` & **Swagger UI** (`springdoc-openapi-starter-webmvc-ui:2.7.0`).
-- **Kiểm thử thực tế PASS 5/5 tests** (`ReadOnlyAndExtractTest`): `mode=ro` chặn ghi, 4 câu SQL khớp 100% DB (`40` merchants, `2.400` orders, `2.019` bank_statement, `2.397` payments, `146` COD), xuất thành công `output/raw-demo-orders-extract.xlsx` (12 tabs), Swagger UI (`/swagger-ui.html`) & `/v3/api-docs` trả `200 OK`.
+- **Bước 1A & PII Guard:** Base Spring Boot 3.4.1 (`mode=ro`), 4 SQL khám phá DB, `PiiMasker` che toàn bộ PII (`[BUYER_NAME_MASKED]`, `[PHONE_MASKED]`, `[ADDRESS_MASKED]`, `[EMAIL_MASKED]`, `[ACCOUNT_MASKED]`), xuất lại `raw-demo-orders-extract.xlsx` sạch PII & copy sang `DABK-Workspace/returns/ms1/`, Swagger UI (`/swagger-ui.html`).
+- **Bước 1B:** Domain records + `SandboxCalendar` + `ContractFeeCalculator` + `KeyResolver` + `AppendixAEngineService`.
+- **Kiểm thử thực tế PASS 7/7 JUnit 5 tests (`.\mvnw.cmd test`):**
+  - `PracticeSetVerificationTest` (2/2): khớp **50/50 đơn (100%)** `practice_t2_payouts.csv` (gồm 8 ca `NULL`, `ORD-00223` `CARD` rail indeterminate, `ORD-00409` lệch `provider_order_ref`, MoMo `15/10`, lễ `02/09`, COD 7 ngày) + kiểm chứng 3 đơn mẫu (`ORD-00047`, `ORD-00373`, `ORD-02186`).
+  - `ReadOnlyAndExtractTest` (5/5): `mode=ro` chặn ghi, 4 SQL khớp tổng DB, Excel & Swagger UI `200 OK`.
+- Xuất báo cáo `DABK-Workspace/returns/ms1/practice-set-test-report.md`.
 
 ## In Progress / Pending
-- Push code base lên GitHub repo `den-an-banh-keo-revenue-assurance-agent` và kết nối BuildToLaunch; copy `raw-demo-orders-extract.xlsx` sang `DABK-Workspace/returns/ms1/`.
-- **Bước 1B:** Viết append-only schema migration cho `app_state.sqlite` và Engine tính Phụ lục A khớp 50/50 `practice_t2_payouts.csv`.
-- **Giai đoạn 2–4:** REST API, chốt chặn Mục 6.4 (`403`/`409`/Consent/`PiiMasker`), `ai/` và `frontend/`.
+- Push code Bước 1B lên GitHub (`den-an-banh-keo-revenue-assurance-agent`) & báo cáo lên `DABK-Workspace` khi được xác nhận.
+- **Bước 1C & Giai đoạn 2:** `app_state.sqlite` migration, `RootCauseClassifier` (22 mã lỗi), REST API (`TenantFilter`, `PiiMasker`, `ApprovalGuardService` `409`, `Consent`, `Audit Trail`).
+- **Giai đoạn 3 & 4:** `ai/` (FastAPI + Gemini) và `frontend/` (React).
 
 ## Key Decisions & Gotchas
-- **Maven Wrapper & `JAVA_HOME`:** Máy có JDK 21 (`C:\Program Files\Eclipse Adoptium\jdk-21.0.8.9-hotspot`) nhưng không cài `mvn` global; `.gitignore` đã ngoại lệ `!backend/.mvn/wrapper/maven-wrapper.jar` để chạy sạch bằng `.\mvnw.cmd`.
-- **Excel Sheet Name:** Excel cấm ký tự `[` `]` trong tên tab, nên tên tab là `Synthetic Sandbox Evidence` còn nhãn `[Synthetic Sandbox Evidence]` đặt ở ô `A1`.
-- **Cấm ORM cho DB nguồn:** 18 bảng `revenue_assurance.sqlite` dùng `TEXT`, `pk = 0`, chuỗi rỗng `""` → dùng `JdbcClient` + `strip()` / `safeLong()` / `safeInt()` / `safeDate()`.
+- **Card rail indeterminate (`ORD-00223`):** Khi phí thẻ thực thu không khớp `CARD_DOM` lẫn `CARD_INT`, `contractualNetVnd` trả `null` để khớp `practice_t2_payouts.csv`, còn `exposureNetBasisVnd` fallback về `CARD_DOM` với cờ `railAssumedDomestic = true`.
+- **Xung đột `payments.order_id` (`ORD-00409`):** `KeyResolver` ưu tiên `TRIM(payments.provider_order_ref)` khớp `TRIM(sales_orders.channel_order_ref)`.
+- **Môi trường test:** JUnit 5 chạy qua `.\mvnw.cmd test` (JDK 21), đọc đường dẫn `PRACTICE_SET_PATH` từ `.env`.
 
 ## Known Issues
-- Cần đồng bộ hợp đồng API chi tiết cho `ai/` và `frontend/` với DEV 2 ở các giai đoạn tiếp theo.
+- Chưa push commit Bước 1B lên remote theo yêu cầu giữ local của user.

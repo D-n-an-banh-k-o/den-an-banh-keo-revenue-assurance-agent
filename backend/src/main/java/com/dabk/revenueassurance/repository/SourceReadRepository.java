@@ -1,8 +1,13 @@
 package com.dabk.revenueassurance.repository;
 
+import com.dabk.revenueassurance.domain.model.ContractRecord;
+import com.dabk.revenueassurance.domain.model.MerchantRecord;
+import com.dabk.revenueassurance.domain.model.OrderRecord;
+import com.dabk.revenueassurance.domain.model.PaymentRecord;
+import com.dabk.revenueassurance.domain.model.SettlementLineRecord;
+import com.dabk.revenueassurance.domain.model.SlaPolicyRecord;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,6 +29,128 @@ public class SourceReadRepository {
 
     public SourceReadRepository(@Qualifier("sourceJdbcClient") JdbcClient sourceJdbc) {
         this.sourceJdbc = sourceJdbc;
+    }
+
+    public List<OrderRecord> loadAllOrders() {
+        String sql = "SELECT order_id, merchant_id, channel_code, channel_order_ref, order_time, "
+                + "fulfillment_status, oms_payment_status, oms_settlement_status, "
+                + "gmv_vnd, discount_merchant_vnd, discount_platform_vnd, "
+                + "shipping_customer_vnd, shipping_merchant_vnd, seller_basis_vnd, "
+                + "customer_payable_vnd, vat_rate_bps "
+                + "FROM sales_orders ORDER BY order_id";
+        return sourceJdbc.sql(sql)
+                .query((rs, rowNum) -> new OrderRecord(
+                        JdbcValueHelper.strip(rs.getObject("order_id")),
+                        JdbcValueHelper.strip(rs.getObject("merchant_id")),
+                        JdbcValueHelper.strip(rs.getObject("channel_code")),
+                        JdbcValueHelper.strip(rs.getObject("channel_order_ref")),
+                        JdbcValueHelper.safeDateTime(rs.getObject("order_time")),
+                        JdbcValueHelper.strip(rs.getObject("fulfillment_status")),
+                        JdbcValueHelper.strip(rs.getObject("oms_payment_status")),
+                        JdbcValueHelper.strip(rs.getObject("oms_settlement_status")),
+                        JdbcValueHelper.safeLongOrZero(rs.getObject("gmv_vnd")),
+                        JdbcValueHelper.safeLongOrZero(rs.getObject("discount_merchant_vnd")),
+                        JdbcValueHelper.safeLongOrZero(rs.getObject("discount_platform_vnd")),
+                        JdbcValueHelper.safeLongOrZero(rs.getObject("shipping_customer_vnd")),
+                        JdbcValueHelper.safeLongOrZero(rs.getObject("shipping_merchant_vnd")),
+                        JdbcValueHelper.safeLongOrZero(rs.getObject("seller_basis_vnd")),
+                        JdbcValueHelper.safeLongOrZero(rs.getObject("customer_payable_vnd")),
+                        JdbcValueHelper.safeIntOrZero(rs.getObject("vat_rate_bps"))
+                ))
+                .list();
+    }
+
+    public List<MerchantRecord> loadAllMerchants() {
+        String sql = "SELECT merchant_id, business_type, vat_registered FROM merchants ORDER BY merchant_id";
+        return sourceJdbc.sql(sql)
+                .query((rs, rowNum) -> new MerchantRecord(
+                        JdbcValueHelper.strip(rs.getObject("merchant_id")),
+                        JdbcValueHelper.strip(rs.getObject("business_type")),
+                        JdbcValueHelper.safeIntOrZero(rs.getObject("vat_registered")) == 1
+                ))
+                .list();
+    }
+
+    public List<PaymentRecord> loadAllPayments() {
+        String sql = "SELECT payment_id, merchant_id, order_id, channel_code, provider_code, method_code, "
+                + "provider_txn_id, provider_order_ref, initiated_at, completed_at, status, "
+                + "amount_vnd, fee_vnd, net_vnd "
+                + "FROM payments ORDER BY payment_id";
+        return sourceJdbc.sql(sql)
+                .query((rs, rowNum) -> new PaymentRecord(
+                        JdbcValueHelper.strip(rs.getObject("payment_id")),
+                        JdbcValueHelper.strip(rs.getObject("merchant_id")),
+                        JdbcValueHelper.strip(rs.getObject("order_id")),
+                        JdbcValueHelper.strip(rs.getObject("channel_code")),
+                        JdbcValueHelper.strip(rs.getObject("provider_code")),
+                        JdbcValueHelper.strip(rs.getObject("method_code")),
+                        JdbcValueHelper.strip(rs.getObject("provider_txn_id")),
+                        JdbcValueHelper.strip(rs.getObject("provider_order_ref")),
+                        JdbcValueHelper.safeDateTime(rs.getObject("initiated_at")),
+                        JdbcValueHelper.safeDateTime(rs.getObject("completed_at")),
+                        JdbcValueHelper.strip(rs.getObject("status")),
+                        JdbcValueHelper.safeLongOrZero(rs.getObject("amount_vnd")),
+                        JdbcValueHelper.safeLong(rs.getObject("fee_vnd")),
+                        JdbcValueHelper.safeLong(rs.getObject("net_vnd"))
+                ))
+                .list();
+    }
+
+    public List<SettlementLineRecord> loadAllSettlementLines() {
+        String sql = "SELECT line_id, settlement_id, merchant_id, provider_code, channel_order_ref, "
+                + "provider_txn_id, line_type, amount_vnd "
+                + "FROM settlement_lines ORDER BY line_id";
+        return sourceJdbc.sql(sql)
+                .query((rs, rowNum) -> new SettlementLineRecord(
+                        JdbcValueHelper.strip(rs.getObject("line_id")),
+                        JdbcValueHelper.strip(rs.getObject("settlement_id")),
+                        JdbcValueHelper.strip(rs.getObject("merchant_id")),
+                        JdbcValueHelper.strip(rs.getObject("provider_code")),
+                        JdbcValueHelper.strip(rs.getObject("channel_order_ref")),
+                        JdbcValueHelper.strip(rs.getObject("provider_txn_id")),
+                        JdbcValueHelper.strip(rs.getObject("line_type")),
+                        JdbcValueHelper.safeLongOrZero(rs.getObject("amount_vnd"))
+                ))
+                .list();
+    }
+
+    public List<ContractRecord> loadAllContracts() {
+        String sql = "SELECT contract_id, merchant_id, rail_code, provider_code, method_code, "
+                + "effective_from, effective_to, percent_bps, fixed_fee_vnd, commission_bps, "
+                + "payment_fee_bps, withholding_bps, sla_business_days, cutoff_hour "
+                + "FROM merchant_provider_contracts ORDER BY contract_id";
+        return sourceJdbc.sql(sql)
+                .query((rs, rowNum) -> new ContractRecord(
+                        JdbcValueHelper.strip(rs.getObject("contract_id")),
+                        JdbcValueHelper.strip(rs.getObject("merchant_id")),
+                        JdbcValueHelper.strip(rs.getObject("rail_code")),
+                        JdbcValueHelper.strip(rs.getObject("provider_code")),
+                        JdbcValueHelper.strip(rs.getObject("method_code")),
+                        JdbcValueHelper.safeDate(rs.getObject("effective_from")),
+                        JdbcValueHelper.safeDate(rs.getObject("effective_to")),
+                        JdbcValueHelper.safeIntOrZero(rs.getObject("percent_bps")),
+                        JdbcValueHelper.safeLongOrZero(rs.getObject("fixed_fee_vnd")),
+                        JdbcValueHelper.safeIntOrZero(rs.getObject("commission_bps")),
+                        JdbcValueHelper.safeIntOrZero(rs.getObject("payment_fee_bps")),
+                        JdbcValueHelper.safeIntOrZero(rs.getObject("withholding_bps")),
+                        JdbcValueHelper.safeIntOrZero(rs.getObject("sla_business_days")),
+                        JdbcValueHelper.safeIntOrZero(rs.getObject("cutoff_hour"))
+                ))
+                .list();
+    }
+
+    public List<SlaPolicyRecord> loadAllSlaPolicies() {
+        String sql = "SELECT provider_code, method_code, sla_business_days, cutoff_hour_local, grace_business_days "
+                + "FROM sla_policies ORDER BY provider_code, method_code";
+        return sourceJdbc.sql(sql)
+                .query((rs, rowNum) -> new SlaPolicyRecord(
+                        JdbcValueHelper.strip(rs.getObject("provider_code")),
+                        JdbcValueHelper.strip(rs.getObject("method_code")),
+                        JdbcValueHelper.safeIntOrZero(rs.getObject("sla_business_days")),
+                        JdbcValueHelper.safeIntOrZero(rs.getObject("cutoff_hour_local")),
+                        JdbcValueHelper.safeIntOrZero(rs.getObject("grace_business_days"))
+                ))
+                .list();
     }
 
     public List<TableData> extractFixedOrdersBundle(List<String> orderIds) {
