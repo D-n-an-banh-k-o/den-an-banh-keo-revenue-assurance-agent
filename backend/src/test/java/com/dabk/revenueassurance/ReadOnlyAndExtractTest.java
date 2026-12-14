@@ -10,11 +10,15 @@ import com.dabk.revenueassurance.export.ExcelExtractService;
 import com.dabk.revenueassurance.repository.DiscoveryQueryRepository;
 import com.dabk.revenueassurance.repository.SourceReadRepository;
 import com.dabk.revenueassurance.repository.SourceReadRepository.TableData;
+import com.dabk.revenueassurance.security.PiiMasker;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
@@ -120,7 +124,54 @@ class ReadOnlyAndExtractTest {
             assertThat(wb.getSheet("MCH_Payments_Refunds_COD")).isNotNull();
             assertThat(wb.getSheet("MCH_Settlements")).isNotNull();
             assertThat(wb.getSheet("MCH_Bank_Statement")).isNotNull();
+
+            // Verify PII masking across extracted sheets
+            assertMaskedColumnValues(wb.getSheet("MCH_Sales_Orders"), "customer_name", PiiMasker.BUYER_NAME_MASKED);
+            assertMaskedColumnValues(wb.getSheet("MCH_Sales_Orders"), "customer_phone_masked", PiiMasker.PHONE_MASKED);
+            assertMaskedColumnValues(wb.getSheet("MCH_Payments_Refunds_COD"), "payer_name", PiiMasker.BUYER_NAME_MASKED);
+            assertMaskedColumnValues(wb.getSheet("MCH_Settlements"), "bank_account_no", PiiMasker.ACCOUNT_MASKED);
+            assertMaskedColumnValues(wb.getSheet("MCH_Profiles_Contracts_Ref"), "address", PiiMasker.ADDRESS_MASKED);
+            assertMaskedColumnValues(wb.getSheet("MCH_Profiles_Contracts_Ref"), "contact_email", PiiMasker.EMAIL_MASKED);
+            assertMaskedColumnValues(wb.getSheet("MCH_Profiles_Contracts_Ref"), "bank_account_no", PiiMasker.ACCOUNT_MASKED);
+            assertMaskedColumnValues(wb.getSheet("3_Fixed_Orders_Records"), "customer_name", PiiMasker.BUYER_NAME_MASKED);
+            assertMaskedColumnValues(wb.getSheet("3_Fixed_Orders_Records"), "payer_name", PiiMasker.BUYER_NAME_MASKED);
+            assertMaskedColumnValues(wb.getSheet("3_Fixed_Orders_Records"), "customer_phone_masked", PiiMasker.PHONE_MASKED);
+            assertMaskedColumnValues(wb.getSheet("3_Fixed_Orders_Records"), "address", PiiMasker.ADDRESS_MASKED);
+            assertMaskedColumnValues(wb.getSheet("3_Fixed_Orders_Records"), "contact_email", PiiMasker.EMAIL_MASKED);
+            assertMaskedColumnValues(wb.getSheet("3_Fixed_Orders_Records"), "bank_account_no", PiiMasker.ACCOUNT_MASKED);
         }
+    }
+
+    private void assertMaskedColumnValues(Sheet sheet, String columnName, String expectedMask) {
+        Map<String, Integer> activeCols = new HashMap<>();
+        int checked = 0;
+        for (Row row : sheet) {
+            if (row.getCell(0) != null && row.getCell(0).getCellType() == org.apache.poi.ss.usermodel.CellType.STRING) {
+                String first = row.getCell(0).getStringCellValue();
+                if (first.endsWith("rows)")) {
+                    activeCols.clear();
+                    continue;
+                }
+                if (first.endsWith("_id") || first.equals("provider_code") || first.equals("root_cause_code")) {
+                    activeCols.clear();
+                    for (int c = 0; c < row.getLastCellNum(); c++) {
+                        if (row.getCell(c) != null) {
+                            activeCols.put(row.getCell(c).getStringCellValue(), c);
+                        }
+                    }
+                    continue;
+                }
+            }
+            Integer colIdx = activeCols.get(columnName);
+            if (colIdx != null && row.getCell(colIdx) != null) {
+                String val = row.getCell(colIdx).getStringCellValue();
+                if (!val.isBlank() && !val.equals("(No matching rows)")) {
+                    assertThat(val).isEqualTo(expectedMask);
+                    checked++;
+                }
+            }
+        }
+        assertThat(checked).as("Expected masked rows for %s in %s", columnName, sheet.getSheetName()).isGreaterThan(0);
     }
 
     @Test
