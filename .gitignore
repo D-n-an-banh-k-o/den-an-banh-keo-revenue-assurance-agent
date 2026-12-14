@@ -1,0 +1,53 @@
+# ==============================================================================
+# Hack4Biz Mùa 1 - Round 2 - Topic 2 (Official Submission Repo)
+# TUYỆT ĐỐI KHÔNG COMMIT DỮ LIỆU BTC, BÍ MẬT HOẶC PII LÊN GITHUB
+# ==============================================================================
+
+# 1. Dataset BTC, SQLite DBs, Excel exports & Secrets (QUY ĐỊNH ĐỎ)
+*.sqlite
+*.sqlite3
+*.db
+data/
+reference/
+practice_set/
+output/
+*.zip
+*.xlsx
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# 2. Java / Spring Boot (backend/)
+backend/target/
+backend/build/
+backend/.gradle/
+*.jar
+!backend/.mvn/wrapper/maven-wrapper.jar
+*.war
+*.class
+
+# 3. React / Vite / Node (frontend/)
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+yarn-debug.log*
+
+# 4. Python / FastAPI (ai/)
+ai/.venv/
+ai/venv/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# 5. OS & IDE files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.iml
