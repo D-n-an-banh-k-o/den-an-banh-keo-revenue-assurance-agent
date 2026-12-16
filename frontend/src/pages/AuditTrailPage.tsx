@@ -55,7 +55,7 @@ export function AuditTrailPage({ logs }: AuditTrailPageProps) {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       {/* Read-Only Banner (Chốt chặn #3: 0 nút Sửa / 0 nút Xóa) */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-purple-200 bg-white px-4 py-3">
         <div className="flex flex-wrap items-center gap-2.5">

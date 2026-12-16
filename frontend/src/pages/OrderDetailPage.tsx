@@ -6,7 +6,6 @@ import {
   Clock,
   Copy,
   Lock,
-  Sparkles,
 } from 'lucide-react';
 import { useState } from 'react';
 import type { AuditLogEntry, OrderDetailData, ViewMode } from '../types/revenue';
@@ -30,7 +29,11 @@ export function OrderDetailPage({
   const [copied, setCopied] = useState(false);
   const [approver1, setApprover1] = useState('Nguyễn Minh A');
   const [approver2, setApprover2] = useState(order.approvalRequiredLevels === 2 ? 'Trần Thị B' : '');
-  const [note, setNote] = useState('');
+  const [note, setNote] = useState(
+    order.orderId === 'ORD-00373'
+      ? 'Đã đối chiếu sao kê BNK-000512, đồng ý tạo hồ sơ hoàn tiền VNPAY.'
+      : '',
+  );
   const [approvalStatus, setApprovalStatus] = useState<'PROPOSED' | 'APPROVED_SIMULATED'>('PROPOSED');
   const [conflictError, setConflictError] = useState<string | null>(null);
 
@@ -40,7 +43,7 @@ export function OrderDetailPage({
     try {
       await navigator.clipboard.writeText(order.draftText);
     } catch {
-      // Fallback silently in non-HTTPS environments
+      // Ignore clipboard error in non-HTTPS contexts
     }
     setCopied(true);
     window.setTimeout(() => setCopied(false), 2000);
@@ -137,24 +140,24 @@ export function OrderDetailPage({
   };
 
   return (
-    <div className="space-y-4">
-      {/* Top Breadcrumb & Order Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
+    <div className="flex flex-col gap-5">
+      {/* Top Breadcrumb & Order Header (larger, matching Wireframe) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3.5 shadow-2xs">
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-[13px] font-medium text-slate-800 hover:bg-slate-100"
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-[14px] font-semibold text-slate-800 shadow-2xs hover:bg-slate-50"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>Màn 1</span>
           </button>
-          <span className="font-mono text-[16px] font-bold text-slate-900">{order.orderId}</span>
-          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[13px] font-medium text-slate-700">
+          <span className="font-mono text-[18px] font-bold text-slate-900">{order.orderId}</span>
+          <span className="rounded-full bg-blue-50 border border-blue-200 px-3 py-1 text-[13px] font-semibold text-blue-800">
             {order.merchantId} {order.merchantName}
           </span>
           <span
-            className={`rounded-full px-2.5 py-0.5 text-[13px] font-semibold ${
+            className={`rounded-full px-3 py-1 text-[13px] font-semibold ${
               order.priorityTier === 'P1'
                 ? 'bg-red-100 text-red-800'
                 : order.priorityTier === 'P4'
@@ -168,12 +171,12 @@ export function OrderDetailPage({
 
         <div className="flex flex-wrap items-center gap-3">
           <span
-            className={`tabular-nums text-[15px] font-bold ${
+            className={`tabular-nums rounded-full border px-4 py-1.5 text-[14px] font-bold ${
               order.openExposureVnd < 0
-                ? 'text-red-700'
+                ? 'border-red-200 bg-red-50 text-red-700'
                 : order.openExposureVnd > 0
-                  ? 'text-amber-700'
-                  : 'text-emerald-700'
+                  ? 'border-amber-200 bg-amber-50 text-amber-800'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-800'
             }`}
           >
             {order.openExposureVnd < 0
@@ -183,12 +186,12 @@ export function OrderDetailPage({
                 : 'Phơi nhiễm: 0đ'}
           </span>
           <span
-            className={`rounded-full px-3 py-1 text-[13px] font-semibold ${
+            className={`rounded-full px-4 py-1.5 text-[13px] font-bold ${
               approvalStatus === 'APPROVED_SIMULATED'
-                ? 'bg-emerald-100 text-emerald-800'
+                ? 'bg-emerald-700 text-white'
                 : order.isInTransit
-                  ? 'bg-slate-100 text-slate-700'
-                  : 'bg-amber-100 text-amber-900'
+                  ? 'bg-slate-200 text-slate-700'
+                  : 'bg-slate-900 text-white'
             }`}
           >
             {approvalStatus === 'APPROVED_SIMULATED'
@@ -200,19 +203,25 @@ export function OrderDetailPage({
         </div>
       </div>
 
-      {/* Main 2-Column Detail Layout */}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        {/* LEFT COLUMN: Zero-PII Buyer + 4/5 Layers Evidence Table */}
-        <div className="space-y-4 xl:col-span-6">
-          {/* Block 1: Buyer Zero-PII Tokens */}
-          <section className="rounded-xl border border-amber-200 bg-amber-50/50 p-4">
+      {/* Main 2-Column Detail Layout (natural height, no giant empty bottom void) */}
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
+        {/* LEFT COLUMN: Block 1 Zero-PII Buyer + Evidence Table */}
+        <div className="flex min-w-0 flex-col gap-4 xl:col-span-6">
+          {/* Block 1: Buyer Zero-PII Tokens (ALL 4 tokens on 1 clean row) */}
+          <section className="rounded-xl border-2 border-amber-300 bg-amber-50/70 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-[14px] font-bold text-slate-900">1. NGƯỜI MUA (ZERO-PII)</h2>
-              <span className="font-mono text-[13px] text-slate-600">
+              <div className="flex items-center gap-2.5">
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-amber-600 text-[13px] font-bold text-white">
+                  1
+                </span>
+                <h2 className="text-[14px] font-bold text-amber-950">NGƯỜI MUA (ZERO-PII)</h2>
+              </div>
+              <span className="rounded-md border border-slate-200 bg-white px-2.5 py-0.5 font-mono text-[13px] font-medium text-slate-700">
                 {order.channelOrderRef} • {order.providerLabel}
               </span>
             </div>
-            <div className="mt-3 flex flex-wrap gap-2">
+
+            <div className="mt-3 flex flex-nowrap items-center gap-2 overflow-x-auto pb-0.5">
               {[
                 order.buyerNameMasked,
                 order.buyerPhoneMasked,
@@ -221,7 +230,7 @@ export function OrderDetailPage({
               ].map((tok) => (
                 <span
                   key={tok}
-                  className="rounded-md border border-amber-300 bg-white px-2.5 py-1 font-mono text-[13px] font-medium text-amber-900"
+                  className="shrink-0 whitespace-nowrap rounded-md border border-dashed border-amber-500 bg-white px-2.5 py-1 font-mono text-[13px] font-semibold text-amber-950"
                 >
                   {tok}
                 </span>
@@ -229,76 +238,91 @@ export function OrderDetailPage({
             </div>
           </section>
 
-          {/* Evidence Reconciliation Table */}
-          <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
-              <h2 className="text-[14px] font-bold text-slate-900">
-                4 NHÓM / 5 LỚP CHỨNG TỪ GỐC
-              </h2>
-              <span className="text-[13px] text-slate-500">Đơn • Cổng • STL • BNK • Sổ KT</span>
-            </div>
+          {/* Evidence Reconciliation Table (natural compact height) */}
+          <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-5 py-3.5">
+                <h2 className="text-[14px] font-bold text-slate-900">
+                  4 NHÓM / 5 LỚP CHỨNG TỪ GỐC
+                </h2>
+                <span className="rounded-full bg-slate-200/70 px-3 py-0.5 text-[13px] font-medium text-slate-700">
+                  Đơn • Cổng • STL • BNK • Sổ KT
+                </span>
+              </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-[13px]">
-                <thead className="border-b border-slate-200 bg-slate-50/60 text-slate-600">
-                  <tr>
-                    <th className="px-4 py-2.5 font-semibold">Lớp đối chiếu</th>
-                    <th className="px-4 py-2.5 font-semibold">Mã chứng từ gốc</th>
-                    <th className="px-4 py-2.5 font-semibold">Kỳ vọng</th>
-                    <th className="px-4 py-2.5 font-semibold">Thực tế</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {order.evidenceLayers.map((row) => (
-                    <tr key={row.layerName} className="align-top">
-                      <td className="px-4 py-3 font-semibold text-slate-900">{row.layerName}</td>
-                      <td className="px-4 py-3 font-mono text-slate-700">{row.sourceDocIds}</td>
-                      <td className="px-4 py-3 tabular-nums text-slate-700">
-                        {viewMode === 'accountant' ? row.expectedAccountant : row.expectedOwner}
-                      </td>
-                      <td
-                        className={`px-4 py-3 tabular-nums font-semibold ${
-                          row.highlightStatus === 'danger'
-                            ? 'bg-red-50/70 text-red-700'
-                            : row.highlightStatus === 'warning'
-                              ? 'bg-amber-50/70 text-amber-800'
-                              : 'text-emerald-700'
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[13px]">
+                  <thead className="border-b border-slate-200 bg-slate-50/70 text-slate-600">
+                    <tr>
+                      <th className="px-4 py-3 font-semibold">Lớp đối chiếu</th>
+                      <th className="px-4 py-3 font-semibold">Mã chứng từ gốc</th>
+                      <th className="px-4 py-3 font-semibold">Kỳ vọng</th>
+                      <th className="px-4 py-3 font-semibold">Thực tế</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {order.evidenceLayers.map((row) => (
+                      <tr
+                        key={row.layerName}
+                        className={`align-middle ${
+                          row.highlightStatus === 'danger' ? 'bg-red-50/30' : ''
                         }`}
                       >
-                        {viewMode === 'accountant' ? row.actualAccountant : row.actualOwner}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                        <td className="px-4 py-4 font-semibold text-slate-900">{row.layerName}</td>
+                        <td className="px-4 py-4 font-mono text-slate-700">{row.sourceDocIds}</td>
+                        <td className="px-4 py-4 tabular-nums text-slate-700">
+                          {viewMode === 'accountant' ? row.expectedAccountant : row.expectedOwner}
+                        </td>
+                        <td className="px-4 py-4 tabular-nums">
+                          {row.highlightStatus === 'danger' ? (
+                            <span className="inline-block rounded-full bg-red-100 px-3 py-1 font-bold text-red-700">
+                              {viewMode === 'accountant' ? row.actualAccountant : row.actualOwner}
+                            </span>
+                          ) : row.highlightStatus === 'warning' ? (
+                            <span className="inline-block rounded-full bg-amber-100 px-3 py-1 font-bold text-amber-900">
+                              {viewMode === 'accountant' ? row.actualAccountant : row.actualOwner}
+                            </span>
+                          ) : (
+                            <span className="inline-block rounded-full bg-emerald-100 px-3 py-1 font-bold text-emerald-800">
+                              {viewMode === 'accountant' ? row.actualAccountant : row.actualOwner}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
 
-            <div className="border-t border-slate-200 bg-slate-50/60 px-4 py-3 text-[13px] text-slate-600 space-y-1">
+            <div className="m-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-[13px] text-slate-700 space-y-1">
               <div>
-                <strong className="text-slate-800">Hợp đồng áp dụng:</strong> {order.contractInfo}
+                <strong className="text-slate-900">Hợp đồng áp dụng:</strong> {order.contractInfo}
               </div>
               <div>{order.ownerTeamAndSla}</div>
             </div>
           </section>
         </div>
 
-        {/* RIGHT COLUMN: Block 2 AI Explain & Draft + Block 3 Maker-Checker Approval */}
-        <div className="space-y-4 xl:col-span-6">
-          {/* Block 2: AI Explain & 1-Click Draft */}
-          <section className="rounded-xl border border-blue-200 bg-white p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-              <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-blue-700" aria-hidden="true" />
-                <h2 className="text-[14px] font-bold text-slate-900">
-                  2. AI GIẢI THÍCH &amp; BẢN NHÁP 1 CHẠM (FAST)
+        {/* RIGHT COLUMN: Block 2 AI Explain (Blue tinted) + Block 3 Approval (Red tinted) */}
+        <div className="flex min-w-0 flex-col gap-4 xl:col-span-6">
+          {/* Block 2: AI Explain & 1-Click Draft (Blue tinted card matching Wireframe) */}
+          <section className="rounded-xl border-2 border-blue-400 bg-blue-50/55 p-4 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-amber-600 text-[13px] font-bold text-white">
+                  2
+                </span>
+                <h2 className="text-[14px] font-bold text-blue-900">
+                  AI GIẢI THÍCH &amp; BẢN NHÁP 1 CHẠM (FAST)
                 </h2>
               </div>
-              <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[13px] font-semibold text-blue-800">
+              <span className="rounded-full border border-blue-200 bg-blue-100 px-3 py-0.5 text-[13px] font-semibold text-blue-900">
                 Đang xem: {viewMode === 'accountant' ? 'Chế độ Kế toán' : 'Chế độ Chủ shop'}
               </span>
             </div>
 
-            <div className="space-y-1.5 text-[13px] text-slate-800">
+            <div className="rounded-xl border border-blue-200/80 bg-white p-3.5 space-y-1.5 text-[13px] text-slate-800">
               <p>
                 <strong>• Nguyên nhân:</strong> {aiContent.cause}
               </p>
@@ -307,16 +331,16 @@ export function OrderDetailPage({
               </p>
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-[13px] text-slate-800 leading-relaxed">
+            <div className="rounded-xl border border-dashed border-blue-400 bg-white p-3.5 font-mono text-[13px] text-slate-800 leading-relaxed">
               {order.draftText}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 disabled={order.isInTransit}
                 onClick={handleCopyDraft}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-[13px] font-semibold text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-[13px] font-semibold text-slate-900 shadow-2xs hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {copied ? (
                   <>
@@ -335,139 +359,172 @@ export function OrderDetailPage({
                 type="button"
                 disabled
                 aria-disabled="true"
-                className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-[13px] font-semibold text-red-700 opacity-85"
+                className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-dashed border-slate-300 bg-slate-100/90 px-4 py-2 text-[13px] font-medium text-slate-500"
               >
-                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                <Lock className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
                 <span>Tự động hoàn tiền (Cấm — Propose-Only)</span>
               </button>
             </div>
           </section>
 
-          {/* Block 3: Maker-Checker Approval Panel (0 / 1 / 2 levels) */}
-          <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-              <h2 className="text-[14px] font-bold text-slate-900">
-                3.{' '}
-                {order.approvalRequiredLevels === 0
-                  ? 'KHÓA PHÊ DUYỆT (IN_TRANSIT — 0 CẤP)'
-                  : order.approvalRequiredLevels === 2
-                    ? 'PHÊ DUYỆT 2 CẤP (NGƯỜI LẬP & NGƯỜI DUYỆT)'
-                    : 'PHÊ DUYỆT 1 CẤP (NGƯỜI DUYỆT ĐÍCH DANH)'}
-              </h2>
-              {order.approvalRequiredLevels === 2 && (
-                <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-[13px] font-semibold text-red-700">
-                  Bắt buộc 2 người khác nhau
-                </span>
+          {/* Block 3: Maker-Checker Approval Panel (natural height) */}
+          <section
+            className={`flex flex-col justify-between rounded-xl border-2 p-4 space-y-4 ${
+              order.isInTransit
+                ? 'border-emerald-300 bg-emerald-50/50'
+                : order.approvalRequiredLevels === 2
+                  ? 'border-red-400 bg-red-50/40'
+                  : 'border-amber-400 bg-amber-50/40'
+            }`}
+          >
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-amber-600 text-[13px] font-bold text-white">
+                    3
+                  </span>
+                  <h2
+                    className={`text-[14px] font-bold ${
+                      order.isInTransit
+                        ? 'text-emerald-900'
+                        : order.approvalRequiredLevels === 2
+                          ? 'text-red-900'
+                          : 'text-amber-950'
+                    }`}
+                  >
+                    {order.approvalRequiredLevels === 0
+                      ? 'KHÓA PHÊ DUYỆT (IN_TRANSIT — 0 CẤP)'
+                      : order.approvalRequiredLevels === 2
+                        ? 'PHÊ DUYỆT 2 CẤP (NGƯỜI LẬP & NGƯỜI DUYỆT)'
+                        : 'PHÊ DUYỆT 1 CẤP (NGƯỜI DUYỆT ĐÍCH DANH)'}
+                  </h2>
+                </div>
+                {order.approvalRequiredLevels === 2 && (
+                  <span className="rounded-full bg-red-100 px-3 py-0.5 text-[13px] font-semibold text-red-800">
+                    Bắt buộc 2 người khác nhau
+                  </span>
+                )}
+              </div>
+
+              {order.isInTransit ? (
+                <div className="rounded-xl border border-emerald-200 bg-white p-4 text-[13px] text-emerald-900 space-y-2">
+                  <div className="flex items-center gap-2 font-semibold">
+                    <Clock className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+                    <span>{order.graceNote ?? 'Chưa cần hành động, chờ đến hết hạn ân hạn.'}</span>
+                  </div>
+                  <p>
+                    Hệ thống khóa toàn bộ khung phê duyệt và nút tạo ticket khiếu nại theo Luật Đỏ #4 (Chống báo động giả IN_TRANSIT).
+                  </p>
+                </div>
+              ) : approvalStatus === 'APPROVED_SIMULATED' ? (
+                <div className="rounded-xl border border-emerald-300 bg-white p-4 space-y-3 text-[13px] text-emerald-950">
+                  <div className="flex items-center gap-2 font-bold text-[14px] text-emerald-800">
+                    <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+                    <span>Đã duyệt (Mô phỏng) — APPROVED_SIMULATED</span>
+                  </div>
+                  <p>
+                    Đề xuất đã được ghi nhận bất biến vào Nhật ký Kiểm toán (Màn 3). Hệ thống không tự chuyển tiền hay sửa sổ gốc (Propose-Only).
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onGoToAudit}
+                    className="rounded-lg bg-emerald-700 px-4 py-2 text-[13px] font-semibold text-white hover:bg-emerald-800"
+                  >
+                    Xem bản ghi tại Màn 3 (Nhật ký Kiểm toán) →
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="rounded-xl border border-red-200/80 bg-white p-3.5 text-[13px] text-slate-800 space-y-1">
+                    <p>
+                      <strong>Nội dung cần duyệt:</strong> {order.approvalDescription}
+                    </p>
+                    {order.approvalRequiredLevels === 2 && (
+                      <p className="italic text-red-700">
+                        *Cần 2 người xác nhận vì có điều chỉnh sổ sách (hoặc khoản tiền trên 1.000.000đ).
+                      </p>
+                    )}
+                  </div>
+
+                  {conflictError && (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2 rounded-lg border border-red-400 bg-red-100 p-3 text-[13px] font-medium text-red-900"
+                    >
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" aria-hidden="true" />
+                      <span>{conflictError}</span>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor="approver-1"
+                        className="mb-1.5 block text-[13px] font-semibold text-slate-800"
+                      >
+                        Người duyệt 1 (Người lập đề xuất) *
+                      </label>
+                      <input
+                        id="approver-1"
+                        type="text"
+                        value={approver1}
+                        onChange={(e) => setApprover1(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-[14px] font-semibold text-slate-900 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20"
+                      />
+                    </div>
+
+                    {order.approvalRequiredLevels === 2 && (
+                      <div>
+                        <label
+                          htmlFor="approver-2"
+                          className="mb-1.5 block text-[13px] font-semibold text-red-800"
+                        >
+                          Người duyệt 2 (khác Người duyệt 1) *
+                        </label>
+                        <input
+                          id="approver-2"
+                          type="text"
+                          value={approver2}
+                          onChange={(e) => setApprover2(e.target.value)}
+                          className="w-full rounded-xl border-2 border-red-400 bg-white px-3.5 py-2.5 text-[14px] font-semibold text-slate-900 focus:border-red-600 focus:outline-none focus:ring-2 focus:ring-red-600/20"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="approval-note"
+                      className="mb-1.5 block text-[13px] font-semibold text-slate-800"
+                    >
+                      Ghi chú phê duyệt (tùy chọn)
+                    </label>
+                    <input
+                      id="approval-note"
+                      type="text"
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                      placeholder="Ví dụ: Đã đối chiếu chứng từ gốc, đồng ý tạo hồ sơ đề xuất..."
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-[13px] text-slate-900 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20"
+                    />
+                  </div>
+                </>
               )}
             </div>
 
-            {order.isInTransit ? (
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-[13px] text-emerald-900 space-y-2">
-                <div className="flex items-center gap-2 font-semibold">
-                  <Clock className="h-4 w-4 text-emerald-700" aria-hidden="true" />
-                  <span>{order.graceNote ?? 'Chưa cần hành động, chờ đến hết hạn ân hạn.'}</span>
-                </div>
-                <p>
-                  Hệ thống khóa toàn bộ khung phê duyệt và nút tạo ticket khiếu nại theo Luật Đỏ #4 (Chống báo động giả IN_TRANSIT).
-                </p>
-              </div>
-            ) : approvalStatus === 'APPROVED_SIMULATED' ? (
-              <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 space-y-3 text-[13px] text-emerald-950">
-                <div className="flex items-center gap-2 font-bold text-[14px] text-emerald-800">
-                  <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
-                  <span>Đã duyệt (Mô phỏng) — APPROVED_SIMULATED</span>
-                </div>
-                <p>
-                  Đề xuất đã được ghi nhận bất biến vào Nhật ký Kiểm toán (Màn 3). Hệ thống không tự chuyển tiền hay sửa sổ gốc (Propose-Only).
-                </p>
+            {!order.isInTransit && approvalStatus !== 'APPROVED_SIMULATED' && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-red-200/70 pt-3.5">
+                <span className="rounded-full bg-white border border-slate-200 px-3.5 py-1.5 text-[13px] font-medium text-slate-700">
+                  Chờ duyệt → Đã duyệt (Mô phỏng)
+                </span>
                 <button
                   type="button"
-                  onClick={onGoToAudit}
-                  className="rounded-lg bg-emerald-700 px-4 py-2 text-[13px] font-semibold text-white hover:bg-emerald-800"
+                  onClick={handleSubmitApproval}
+                  className="rounded-xl bg-emerald-700 px-5 py-2.5 text-[14px] font-bold text-white shadow-xs hover:bg-emerald-800"
                 >
-                  Xem bản ghi tại Màn 3 (Nhật ký Kiểm toán) →
+                  ✓ Xác nhận duyệt (Mô phỏng) → Màn 3
                 </button>
               </div>
-            ) : (
-              <>
-                <p className="text-[13px] text-slate-700">{order.approvalDescription}</p>
-
-                {conflictError && (
-                  <div
-                    role="alert"
-                    className="flex items-start gap-2 rounded-lg border border-red-300 bg-red-50 p-3 text-[13px] font-medium text-red-900"
-                  >
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" aria-hidden="true" />
-                    <span>{conflictError}</span>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label
-                      htmlFor="approver-1"
-                      className="mb-1 block text-[13px] font-semibold text-slate-800"
-                    >
-                      Người duyệt 1 (Người lập đề xuất) *
-                    </label>
-                    <input
-                      id="approver-1"
-                      type="text"
-                      value={approver1}
-                      onChange={(e) => setApprover1(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-[14px] text-slate-900 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20"
-                    />
-                  </div>
-
-                  {order.approvalRequiredLevels === 2 && (
-                    <div>
-                      <label
-                        htmlFor="approver-2"
-                        className="mb-1 block text-[13px] font-semibold text-red-800"
-                      >
-                        Người duyệt 2 (khác Người duyệt 1) *
-                      </label>
-                      <input
-                        id="approver-2"
-                        type="text"
-                        value={approver2}
-                        onChange={(e) => setApprover2(e.target.value)}
-                        className="w-full rounded-lg border border-red-300 px-3 py-2 text-[14px] text-slate-900 focus:border-red-600 focus:outline-none focus:ring-2 focus:ring-red-600/20"
-                      />
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="approval-note"
-                    className="mb-1 block text-[13px] font-semibold text-slate-800"
-                  >
-                    Ghi chú phê duyệt (tùy chọn)
-                  </label>
-                  <input
-                    id="approval-note"
-                    type="text"
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    placeholder="Ví dụ: Đã đối chiếu chứng từ gốc, đồng ý tạo hồ sơ đề xuất..."
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-[13px] text-slate-900 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20"
-                  />
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
-                  <span className="text-[13px] text-slate-500">
-                    Chờ duyệt → Đã duyệt (Mô phỏng)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleSubmitApproval}
-                    className="rounded-lg bg-emerald-700 px-4 py-2 text-[13px] font-semibold text-white hover:bg-emerald-800"
-                  >
-                    ✓ Xác nhận duyệt (Mô phỏng) → Màn 3
-                  </button>
-                </div>
-              </>
             )}
           </section>
         </div>
@@ -475,4 +532,3 @@ export function OrderDetailPage({
     </div>
   );
 }
-

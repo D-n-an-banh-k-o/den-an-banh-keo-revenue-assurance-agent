@@ -17,99 +17,112 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
   if (viewMode === 'owner') {
     const actionableOrders = [...redOrders, ...yellowOrders];
     return (
-      <section aria-label="Việc cần kiểm tra" className="space-y-4">
-        <div className="rounded-xl border border-amber-200 bg-white p-4">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div className="flex items-center gap-2">
-              <span className="h-2.5 w-2.5 rounded-full bg-amber-500" aria-hidden="true" />
-              <h2 className="text-[15px] font-semibold text-slate-900">
-                VIỆC CẦN KIỂM TRA (XẾP ƯU TIÊN TỪ TRÊN XUỐNG — {actionableOrders.length} ĐƠN)
-              </h2>
+      <section aria-label="Việc cần kiểm tra" className="flex flex-1 flex-col">
+        <div className="flex flex-1 flex-col justify-between rounded-xl border border-amber-200 border-l-4 border-l-amber-500 bg-white p-5">
+          <div>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-full bg-amber-500" aria-hidden="true" />
+                <h2 className="text-[15px] font-bold text-amber-950">
+                  VIỆC CẦN KIỂM TRA (XẾP DANH SÁCH DỌC — {actionableOrders.length} ĐƠN)
+                </h2>
+              </div>
+              <span className="rounded-full bg-amber-50 border border-amber-200 px-3 py-0.5 text-[13px] font-medium text-amber-900">
+                Ưu tiên từ trên xuống
+              </span>
             </div>
-            <span className="text-[13px] text-slate-500">Ưu tiên tiền khách hàng trước</span>
+
+            {actionableOrders.length === 0 ? (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-[13px] text-emerald-800">
+                Không có đơn sai lệch cần xử lý ngay.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {actionableOrders.map((order) => (
+                  <article
+                    key={order.orderId}
+                    className="flex flex-col justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/25 p-4 sm:flex-row sm:items-center"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-[14px] font-bold text-slate-900">
+                          {order.orderId}
+                        </span>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[13px] font-semibold ${
+                            order.bucket === 'RED'
+                              ? 'bg-red-100 text-red-800'
+                              : 'bg-amber-100 text-amber-900'
+                          }`}
+                        >
+                          {order.channelOrProvider}
+                        </span>
+                        <span className="tabular-nums text-[13px] font-semibold text-slate-800">
+                          {formatVnd(order.openExposureVnd, { showPlus: true })}
+                        </span>
+                      </div>
+                      <p className="text-[13px] text-slate-700 leading-relaxed">
+                        • Khách{' '}
+                        <span className="rounded border border-dashed border-amber-400 bg-amber-50 px-1.5 py-0.5 font-mono text-[13px] font-semibold text-amber-900">
+                          {order.buyerNameMasked}
+                        </span>
+                        : {order.ownerSummary}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onInspectOrder(order.orderId)}
+                      className="shrink-0 rounded-lg bg-slate-900 px-4 py-2 text-[13px] font-semibold text-white hover:bg-slate-800"
+                    >
+                      {order.ctaLabelOwner}
+                    </button>
+                  </article>
+                ))}
+              </div>
+            )}
+
+            {greenOrders.length > 0 && (
+              <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="text-[13px] font-semibold text-emerald-900">
+                    Tiền đang về tài khoản ({greenOrders.length} đơn)
+                  </span>
+                  <span className="text-[13px] text-emerald-800">Chưa cần khiếu nại</span>
+                </div>
+                {greenOrders.map((order) => (
+                  <div
+                    key={order.orderId}
+                    className="flex flex-wrap items-center justify-between gap-3 border-t border-emerald-200/70 pt-2.5 text-[13px]"
+                  >
+                    <div>
+                      <span className="font-mono font-semibold text-slate-900">{order.orderId}</span>{' '}
+                      <span className="text-slate-700">— {order.ownerSummary}</span>
+                      {order.graceNote && (
+                        <div className="mt-0.5 text-[13px] font-medium text-emerald-800">
+                          {order.graceNote}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      disabled
+                      aria-disabled="true"
+                      className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-100 px-3 py-1.5 text-[13px] font-medium text-slate-500"
+                    >
+                      <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{order.ctaLabelOwner}</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
-          {actionableOrders.length === 0 ? (
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-[13px] text-emerald-800">
-              Không có đơn sai lệch cần xử lý ngay.
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {actionableOrders.map((order) => (
-                <article
-                  key={order.orderId}
-                  className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:flex-row sm:items-center"
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-[14px] font-bold text-slate-900">
-                        {order.orderId}
-                      </span>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[13px] font-medium ${
-                          order.bucket === 'RED'
-                            ? 'bg-red-100 text-red-800'
-                            : 'bg-amber-100 text-amber-900'
-                        }`}
-                      >
-                        {order.channelOrProvider}
-                      </span>
-                      <span className="tabular-nums text-[13px] font-semibold text-slate-800">
-                        {formatVnd(order.openExposureVnd, { showPlus: true })}
-                      </span>
-                    </div>
-                    <p className="text-[13px] text-slate-700 leading-relaxed">
-                      • Khách ({order.buyerNameMasked} • {order.buyerPhoneMasked}): {order.ownerSummary}
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => onInspectOrder(order.orderId)}
-                    className="shrink-0 rounded-lg bg-slate-900 px-4 py-2 text-[13px] font-medium text-white hover:bg-slate-800"
-                  >
-                    {order.ctaLabelOwner}
-                  </button>
-                </article>
-              ))}
-            </div>
-          )}
-
-          {greenOrders.length > 0 && (
-            <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="text-[13px] font-semibold text-emerald-900">
-                  Tiền đang về tài khoản ({greenOrders.length} đơn)
-                </span>
-                <span className="text-[13px] text-emerald-800">Chưa cần khiếu nại</span>
-              </div>
-              {greenOrders.map((order) => (
-                <div
-                  key={order.orderId}
-                  className="flex flex-wrap items-center justify-between gap-3 border-t border-emerald-200/70 pt-2.5 text-[13px]"
-                >
-                  <div>
-                    <span className="font-mono font-semibold text-slate-900">{order.orderId}</span>{' '}
-                    <span className="text-slate-700">— {order.ownerSummary}</span>
-                    {order.graceNote && (
-                      <div className="mt-0.5 text-[13px] font-medium text-emerald-800">
-                        {order.graceNote}
-                      </div>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    disabled
-                    aria-disabled="true"
-                    className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-100 px-3 py-1.5 text-[13px] font-medium text-slate-500"
-                  >
-                    <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{order.ctaLabelOwner}</span>
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-[13px] text-slate-500">
+            <span>*Đơn cần sửa sổ cần 2 người xác nhận (Chủ hộ + Kế toán dịch vụ [Assumption]).</span>
+            <span className="font-medium text-amber-800">↕ Cuộn dọc khi có nhiều đơn hơn</span>
+          </div>
         </div>
       </section>
     );
@@ -117,7 +130,7 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
 
   // Chế độ Kế toán (Màn 1A): 3 Giỏ Hành động song song (Đỏ P1 / Vàng P2–P3 / Xanh IN_TRANSIT)
   return (
-    <section aria-label="3 Giỏ Hành động" className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+    <section aria-label="3 Giỏ Hành động" className="grid flex-1 grid-cols-1 gap-4 xl:grid-cols-3">
       {/* GIỎ ĐỎ — P1 (Customer-Money-First, luôn ghim đầu) */}
       <div className="flex flex-col rounded-xl border border-red-200 bg-white">
         <div className="flex items-center justify-between border-b border-red-100 bg-red-50/70 px-4 py-3 rounded-t-xl">

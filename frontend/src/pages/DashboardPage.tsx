@@ -12,7 +12,7 @@ export function DashboardPage({ data, viewMode, onInspectOrder }: DashboardPageP
   const { kpi, nonSalesItems, nonSalesAccountMasked } = data;
 
   return (
-    <div className="space-y-5">
+    <div className="flex flex-col gap-5">
       {/* Owner mode greeting banner (Màn 1B) */}
       {viewMode === 'owner' && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3">
@@ -79,8 +79,8 @@ export function DashboardPage({ data, viewMode, onInspectOrder }: DashboardPageP
           </div>
         </section>
       ) : (
-        <section aria-label="Tóm tắt cho Chủ shop" className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
-          <div className="rounded-xl border border-red-200 bg-white p-4">
+        <section aria-label="Tóm tắt cho Chủ shop" className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div className="rounded-xl border border-slate-200 border-t-4 border-t-red-500 bg-white p-4">
             <div className="flex items-center gap-1.5 text-[13px] font-medium text-red-800">
               <span className="h-2 w-2 rounded-full bg-red-600" aria-hidden="true" />
               <span>Tiền cần hoàn khách</span>
@@ -93,7 +93,7 @@ export function DashboardPage({ data, viewMode, onInspectOrder }: DashboardPageP
             </div>
           </div>
 
-          <div className="rounded-xl border border-amber-200 bg-white p-4">
+          <div className="rounded-xl border border-slate-200 border-t-4 border-t-amber-500 bg-white p-4">
             <div className="flex items-center gap-1.5 text-[13px] font-medium text-amber-800">
               <span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden="true" />
               <span>Việc cần kiểm tra</span>
@@ -104,7 +104,7 @@ export function DashboardPage({ data, viewMode, onInspectOrder }: DashboardPageP
             <div className="mt-1 text-[13px] text-slate-500">{kpi.yellowBreakdownLabel}</div>
           </div>
 
-          <div className="rounded-xl border border-emerald-200 bg-white p-4">
+          <div className="rounded-xl border border-slate-200 border-t-4 border-t-emerald-600 bg-white p-4">
             <div className="flex items-center gap-1.5 text-[13px] font-medium text-emerald-800">
               <span className="h-2 w-2 rounded-full bg-emerald-600" aria-hidden="true" />
               <span>Tiền đang về tài khoản</span>

@@ -68,16 +68,19 @@ export function ChannelAdvisoryPage({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="flex flex-col gap-5">
       {/* Top 2 Columns: Current Channel Error Rates + VPBank Alternative §6.3 */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         {/* Left: Channel Error Rates */}
         <section className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 xl:col-span-5">
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <h2 className="text-[14px] font-bold text-slate-900">
-                1. TỶ LỆ LỖI KÊNH HIỆN TẠI
-              </h2>
+              <div className="flex items-center gap-2.5">
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-amber-600 text-[13px] font-bold text-white">
+                  1
+                </span>
+                <h2 className="text-[14px] font-bold text-slate-900">TỶ LỆ LỖI KÊNH HIỆN TẠI</h2>
+              </div>
               <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[13px] font-medium text-slate-700">
                 [Synthetic Sandbox Evidence]
               </span>
@@ -123,9 +126,14 @@ export function ChannelAdvisoryPage({
         {/* Right: VPBank Alternative (§6.3) */}
         <section className="rounded-xl border border-slate-200 bg-white p-5 xl:col-span-7 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <h2 className="text-[14px] font-bold text-slate-900">
-              2. GIẢI PHÁP THAY THẾ TỪ VPBANK (MỤC 6.3)
-            </h2>
+            <div className="flex items-center gap-2.5">
+              <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-amber-600 text-[13px] font-bold text-white">
+                2
+              </span>
+              <h2 className="text-[14px] font-bold text-slate-900">
+                GIẢI PHÁP THAY THẾ TỪ VPBANK (MỤC 6.3)
+              </h2>
+            </div>
             <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[13px] font-medium text-amber-900">
               SLA &amp; API đối soát: [Assumption]
             </span>
@@ -164,8 +172,11 @@ export function ChannelAdvisoryPage({
       <section className="rounded-xl border border-amber-300 bg-amber-50/60 p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2.5">
+            <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-amber-600 text-[13px] font-bold text-white">
+              3
+            </span>
             <h2 className="text-[15px] font-bold text-slate-900">
-              3. CỔNG CONSENT CHECKPOINT (CHỐT CHẶN #4)
+              CỔNG CONSENT CHECKPOINT (CHỐT CHẶN #4)
             </h2>
             <span className="rounded-md bg-white px-2.5 py-0.5 font-mono text-[13px] text-slate-700 border border-slate-200">
               POST /merchants/{data.merchantId}/consent
