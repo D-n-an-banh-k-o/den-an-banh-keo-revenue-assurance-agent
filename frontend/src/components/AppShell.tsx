@@ -204,7 +204,7 @@ export function AppShell({
             </div>
             <p className="mt-2 text-[13px] text-slate-600 leading-relaxed">
               {viewMode === 'owner'
-                ? 'Ẩn toàn bộ mã TK (112, 131, 3387, 642), dùng ngôn ngữ đời thường.'
+                ? 'Ẩn toàn bộ mã tài khoản kế toán, dùng ngôn ngữ đời thường.'
                 : `Khóa phạm vi theo ${currentMerchant.merchantId}. Truy vấn chéo trả 403.`}
             </p>
             <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-200 pt-2.5 text-[13px]">

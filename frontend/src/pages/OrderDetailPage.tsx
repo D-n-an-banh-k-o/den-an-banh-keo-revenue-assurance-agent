@@ -86,7 +86,7 @@ export function OrderDetailPage({
         return;
       }
 
-      if (a1.toLowerCase() === a2.toLowerCase()) {
+      if (a1.replace(/\s+/g, ' ').toLowerCase() === a2.replace(/\s+/g, ' ').toLowerCase()) {
         setConflictError(
           'HTTP 409 Conflict: Người duyệt 2 bắt buộc phải KHÁC Người duyệt 1 (Chốt chặn Maker-Checker). Đã ghi nhận vào Nhật ký Kiểm toán.',
         );
@@ -246,7 +246,9 @@ export function OrderDetailPage({
                   4 NHÓM / 5 LỚP CHỨNG TỪ GỐC
                 </h2>
                 <span className="rounded-full bg-slate-200/70 px-3 py-0.5 text-[13px] font-medium text-slate-700">
-                  Đơn • Cổng • STL • BNK • Sổ KT
+                  {viewMode === 'accountant'
+                    ? 'Đơn • Cổng • STL • BNK • Sổ KT'
+                    : 'Đơn hàng • Thanh toán • Ngân hàng • Theo dõi'}
                 </span>
               </div>
 
@@ -362,7 +364,7 @@ export function OrderDetailPage({
                 className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-dashed border-slate-300 bg-slate-100/90 px-4 py-2 text-[13px] font-medium text-slate-500"
               >
                 <Lock className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
-                <span>Tự động hoàn tiền (Cấm — Propose-Only)</span>
+                <span>Tự động thực thi / hoàn tiền (Cấm — Propose-Only)</span>
               </button>
             </div>
           </section>

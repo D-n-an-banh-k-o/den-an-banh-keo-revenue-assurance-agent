@@ -21,6 +21,7 @@ import type {
   OrderDetailData,
   ViewMode,
 } from './types/revenue';
+import { sanitizeUiPayload } from './utils/piiGuard';
 
 export function App() {
   const [activeMerchantId, setActiveMerchantId] = useState<MerchantId>('MCH-018');
@@ -100,9 +101,10 @@ export function App() {
   }, [activeMerchantId, selectedOrderId]);
 
   const handleAppendAuditLog = (entry: AuditLogEntry) => {
+    const safeEntry = sanitizeUiPayload(entry);
     setAuditLogsByMerchant((prev) => ({
       ...prev,
-      [entry.merchantId]: [entry, ...(prev[entry.merchantId] ?? [])],
+      [safeEntry.merchantId]: [safeEntry, ...(prev[safeEntry.merchantId] ?? [])],
     }));
   };
 
@@ -157,6 +159,7 @@ export function App() {
 
       {selectedOrderId && orderDetail ? (
         <OrderDetailPage
+          key={orderDetail.orderId}
           order={orderDetail}
           viewMode={viewMode}
           onBack={() => setSelectedOrderId(null)}
@@ -179,9 +182,10 @@ export function App() {
           />
         )
       ) : activeNav === 'audit' ? (
-        <AuditTrailPage logs={currentAuditLogs} />
+        <AuditTrailPage key={activeMerchantId} logs={currentAuditLogs} />
       ) : channelAdvisory ? (
         <ChannelAdvisoryPage
+          key={activeMerchantId}
           data={channelAdvisory}
           consentGrantedBy={consentByMerchant[activeMerchantId] ?? null}
           onGrantConsent={(signerName, log) => {

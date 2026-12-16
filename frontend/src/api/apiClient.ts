@@ -38,18 +38,17 @@ export async function fetchMerchantDashboard(
   activeMerchantId: MerchantId,
   viewMode: 'accountant' | 'owner',
 ): Promise<MerchantDashboardData> {
-  if (requestedMerchantId !== activeMerchantId) {
-    const errPayload: TenantForbiddenError = {
-      status: 403,
-      code: 'TENANT_ISOLATION_403',
-      message: `403 Forbidden: Truy cập chéo bị chặn. Header X-Active-Merchant-Id (${activeMerchantId}) không khớp merchant đang truy vấn (${requestedMerchantId}).`,
-      activeMerchantId,
-      requestedMerchantId,
-    };
-    throw new ApiClientError(errPayload.message, 403, errPayload);
-  }
-
   if (USE_MOCK) {
+    if (requestedMerchantId !== activeMerchantId) {
+      const errPayload: TenantForbiddenError = {
+        status: 403,
+        code: 'TENANT_ISOLATION_403',
+        message: `403 Forbidden: Truy cập chéo bị chặn. Header X-Active-Merchant-Id (${activeMerchantId}) không khớp merchant đang truy vấn (${requestedMerchantId}).`,
+        activeMerchantId,
+        requestedMerchantId,
+      };
+      throw new ApiClientError(errPayload.message, 403, errPayload);
+    }
     const data = MOCK_DASHBOARDS[requestedMerchantId];
     return sanitizeUiPayload(data);
   }
@@ -84,7 +83,16 @@ export async function fetchOrderDetail(
   orderId: string,
 ): Promise<OrderDetailData> {
   if (USE_MOCK) {
-    const found = MOCK_ORDER_DETAILS[orderId] ?? MOCK_ORDER_DETAILS['ORD-00373'];
+    const found = MOCK_ORDER_DETAILS[orderId];
+    if (!found) {
+      throw new ApiClientError(`404 Not Found: Không tìm thấy đơn hàng ${orderId}.`, 404);
+    }
+    if (found.merchantId !== merchantId) {
+      throw new ApiClientError(
+        `403 Forbidden: Đơn ${orderId} không thuộc merchant đang chọn (${merchantId}).`,
+        403,
+      );
+    }
     return sanitizeUiPayload(found);
   }
   const response = await fetch(

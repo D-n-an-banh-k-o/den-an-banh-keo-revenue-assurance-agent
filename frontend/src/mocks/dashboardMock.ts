@@ -54,7 +54,7 @@ export const MOCK_DASHBOARDS: Record<MerchantId, MerchantDashboardData> = {
         rootCauseCode: 'DUPLICATE_CAPTURE',
         channelOrProvider: 'VNPAY QR • Thu trùng 2 lần',
         openExposureVnd: -922807,
-        gmvVnd: 999000,
+        gmvVnd: 931000,
         approvalRequiredLevels: 2,
         isInTransit: false,
         buyerNameMasked: '[BUYER_NAME_MASKED]',
