@@ -1,0 +1,288 @@
+import { CheckCircle2, Lock, RotateCcw, ShieldCheck, Sparkles } from 'lucide-react';
+import { useState } from 'react';
+import type { AuditLogEntry, ChannelAdvisoryData } from '../types/revenue';
+import { formatVnd } from '../utils/format';
+
+interface ChannelAdvisoryPageProps {
+  data: ChannelAdvisoryData;
+  consentGrantedBy: string | null;
+  onGrantConsent: (signerName: string, log: AuditLogEntry) => void;
+  onRevokeConsent: (log: AuditLogEntry) => void;
+  onGoToAudit: () => void;
+}
+
+export function ChannelAdvisoryPage({
+  data,
+  consentGrantedBy,
+  onGrantConsent,
+  onRevokeConsent,
+  onGoToAudit,
+}: ChannelAdvisoryPageProps) {
+  // Luật BVDLCN 91/2025 & NĐ 356/2025: Checkbox MUST be unchecked by default
+  const [checked, setChecked] = useState(false);
+  const [signerName, setSignerName] = useState('');
+
+  const canConfirm = checked && signerName.trim().length > 0;
+
+  const handleConfirmConsent = () => {
+    if (!canConfirm) return;
+    const cleanName = signerName.trim();
+    onGrantConsent(cleanName, {
+      logId: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
+      merchantId: data.merchantId,
+      timestamp: 'Vừa xong',
+      targetId: data.merchantId,
+      status: 'CONSENT_GRANTED',
+      statusLabel: 'Đã cấp quyền Consent',
+      evidenceSummary: 'Xác nhận chia sẻ • [ACCOUNT_MASKED]',
+      approverSummary: cleanName,
+      controlNote: 'Mở khóa chia sẻ',
+      rawJson: {
+        merchant_id: data.merchantId,
+        status: 'CONSENT_GRANTED',
+        consented_by: cleanName,
+        verified_revenue_vnd: data.verifiedRevenueVnd,
+        account: '[ACCOUNT_MASKED]',
+      },
+    });
+  };
+
+  const handleRevoke = () => {
+    setChecked(false);
+    onRevokeConsent({
+      logId: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
+      merchantId: data.merchantId,
+      timestamp: 'Vừa xong',
+      targetId: data.merchantId,
+      status: 'CONSENT_REVOKED',
+      statusLabel: 'Đã rút lại Consent',
+      evidenceSummary: 'Thu hồi quyền chia sẻ • [ACCOUNT_MASKED]',
+      approverSummary: consentGrantedBy ?? 'Chủ tài khoản',
+      controlNote: 'Khóa lại Verified Revenue',
+      rawJson: {
+        merchant_id: data.merchantId,
+        status: 'CONSENT_REVOKED',
+        account: '[ACCOUNT_MASKED]',
+      },
+    });
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Top 2 Columns: Current Channel Error Rates + VPBank Alternative §6.3 */}
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        {/* Left: Channel Error Rates */}
+        <section className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 xl:col-span-5">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <h2 className="text-[14px] font-bold text-slate-900">
+                1. TỶ LỆ LỖI KÊNH HIỆN TẠI
+              </h2>
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[13px] font-medium text-slate-700">
+                [Synthetic Sandbox Evidence]
+              </span>
+            </div>
+
+            <div className="space-y-4">
+              {data.channelErrors.map((item) => {
+                const barClass =
+                  item.barColor === 'red'
+                    ? 'bg-red-500'
+                    : item.barColor === 'amber'
+                      ? 'bg-amber-500'
+                      : 'bg-blue-600';
+                return (
+                  <div key={item.channelLabel} className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[13px]">
+                      <span className="font-medium text-slate-800">{item.channelLabel}</span>
+                      <span className="tabular-nums font-bold text-slate-900">
+                        {item.errorRatePercent.toFixed(1).replace('.', ',')}%
+                      </span>
+                    </div>
+                    <div className="h-3 w-full overflow-hidden rounded-full bg-slate-100">
+                      <div
+                        className={`h-full rounded-full ${barClass}`}
+                        style={{ width: `${Math.min(item.errorRatePercent * 2.8, 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="mt-5 rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 text-[13px] text-slate-800">
+            <div className="mb-1 flex items-center gap-1.5 font-semibold text-blue-900">
+              <Sparkles className="h-4 w-4 text-blue-700" aria-hidden="true" />
+              <span>Gợi ý AI (PRO • Cached):</span>
+            </div>
+            <p className="leading-relaxed">{data.aiRecommendation}</p>
+          </div>
+        </section>
+
+        {/* Right: VPBank Alternative (§6.3) */}
+        <section className="rounded-xl border border-slate-200 bg-white p-5 xl:col-span-7 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <h2 className="text-[14px] font-bold text-slate-900">
+              2. GIẢI PHÁP THAY THẾ TỪ VPBANK (MỤC 6.3)
+            </h2>
+            <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[13px] font-medium text-amber-900">
+              SLA &amp; API đối soát: [Assumption]
+            </span>
+          </div>
+
+          <div className="space-y-3">
+            {data.vpbankProducts.map((prod) => (
+              <div
+                key={prod.id}
+                className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 sm:grid-cols-12 sm:items-center"
+              >
+                <div className="sm:col-span-3">
+                  <div className="text-[14px] font-bold text-slate-900">{prod.name}</div>
+                  <span className="mt-1 inline-block rounded-full bg-emerald-100 px-2.5 py-0.5 text-[13px] font-semibold text-emerald-800">
+                    {prod.badge}
+                  </span>
+                </div>
+                <div className="sm:col-span-4">
+                  <div className="tabular-nums text-[14px] font-bold text-emerald-800">
+                    {prod.feeHighlight}
+                  </div>
+                  <div className="text-[13px] text-slate-600">{prod.feeSubtext}</div>
+                </div>
+                <div className="text-[13px] text-slate-700 sm:col-span-5">{prod.description}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-[13px] text-emerald-950">
+            <strong>Gợi ý chuyển đổi dòng tiền về VPBank NEOBiz:</strong> {data.neobizMigrationNote}
+          </div>
+        </section>
+      </div>
+
+      {/* Bottom: Consent Checkpoint (Chốt chặn #4 — Luật BVDLCN 91/2025 & NĐ 356/2025) */}
+      <section className="rounded-xl border border-amber-300 bg-amber-50/60 p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-[15px] font-bold text-slate-900">
+              3. CỔNG CONSENT CHECKPOINT (CHỐT CHẶN #4)
+            </h2>
+            <span className="rounded-md bg-white px-2.5 py-0.5 font-mono text-[13px] text-slate-700 border border-slate-200">
+              POST /merchants/{data.merchantId}/consent
+            </span>
+          </div>
+
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px] font-semibold ${
+              consentGrantedBy
+                ? 'bg-emerald-100 text-emerald-800'
+                : 'bg-amber-100 text-amber-900'
+            }`}
+          >
+            {consentGrantedBy ? (
+              <>
+                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                <span>Đã cấp quyền ({consentGrantedBy})</span>
+              </>
+            ) : (
+              <>
+                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Consent: Chưa cấp quyền</span>
+              </>
+            )}
+          </span>
+        </div>
+
+        <p className="text-[13px] text-slate-700">
+          Đã lọc sạch <strong>{data.nonSalesFilteredLabel}</strong> → Sẵn sàng xuất{' '}
+          <strong>Verified Revenue</strong> (Luật BVDLCN 91/2025 &amp; NĐ 356/2025: cấm tick sẵn).
+        </p>
+
+        {consentGrantedBy ? (
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emerald-300 bg-white p-4">
+            <div className="space-y-1 text-[13px]">
+              <div className="flex items-center gap-2 font-bold text-emerald-800 text-[14px]">
+                <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+                <span>Đã mở khóa Doanh thu Xác thực (Verified Revenue)</span>
+              </div>
+              <p className="text-slate-700">
+                Doanh thu xác thực đã lọc non-sales:{' '}
+                <strong className="tabular-nums text-slate-900">
+                  {formatVnd(data.verifiedRevenueVnd)}
+                </strong>{' '}
+                • Tài khoản: <span className="font-mono">[ACCOUNT_MASKED]</span> • Người xác nhận:{' '}
+                <strong>{consentGrantedBy}</strong>.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onGoToAudit}
+                className="rounded-lg bg-emerald-700 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-emerald-800"
+              >
+                Xem log Consent (Màn 3) →
+              </button>
+              <button
+                type="button"
+                onClick={handleRevoke}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-red-50 px-3.5 py-2 text-[13px] font-semibold text-red-800 hover:bg-red-100"
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                <span>Rút lại Consent</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 rounded-xl border border-amber-200 bg-white p-4 lg:grid-cols-12 lg:items-center">
+            <div className="space-y-1.5 lg:col-span-7">
+              <label className="flex cursor-pointer items-start gap-2.5 text-[14px] font-medium text-slate-900">
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={(e) => setChecked(e.target.checked)}
+                  className="mt-1 h-4 w-4 rounded border-slate-400 text-emerald-700 focus:ring-emerald-700"
+                />
+                <span>
+                  Tôi đồng ý cho VPBank dùng Doanh thu Xác thực (đã ẩn danh PII) để xét hạn mức tín dụng.
+                </span>
+              </label>
+              <p className="pl-6 text-[13px] text-slate-600">
+                Chỉ chia sẻ doanh thu xác thực sau lọc non-sales; không chia sẻ PII người mua.
+              </p>
+            </div>
+
+            <div className="space-y-2.5 lg:col-span-5">
+              <div>
+                <label
+                  htmlFor="consent-signer"
+                  className="mb-1 block text-[13px] font-semibold text-slate-800"
+                >
+                  Người xác nhận (bắt buộc nhập tên):
+                </label>
+                <input
+                  id="consent-signer"
+                  type="text"
+                  value={signerName}
+                  onChange={(e) => setSignerName(e.target.value)}
+                  placeholder="Nhập họ tên người đại diện..."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-[14px] text-slate-900 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20"
+                />
+              </div>
+
+              <button
+                type="button"
+                disabled={!canConfirm}
+                onClick={handleConfirmConsent}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
+              >
+                <Lock className="h-4 w-4" aria-hidden="true" />
+                <span>Xác nhận Consent → Màn 3</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
