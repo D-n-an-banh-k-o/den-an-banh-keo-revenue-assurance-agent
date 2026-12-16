@@ -1,0 +1,192 @@
+import { Download, Lock, Search, ShieldCheck } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import type { AuditEventStatus, AuditLogEntry } from '../types/revenue';
+import { sanitizeUiPayload } from '../utils/piiGuard';
+
+interface AuditTrailPageProps {
+  logs: AuditLogEntry[];
+}
+
+export function AuditTrailPage({ logs }: AuditTrailPageProps) {
+  const [statusFilter, setStatusFilter] = useState<'ALL' | AuditEventStatus>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedLogId, setSelectedLogId] = useState<string | null>(logs[0]?.logId ?? null);
+
+  const filteredLogs = useMemo(() => {
+    return logs.filter((item) => {
+      const matchStatus = statusFilter === 'ALL' || item.status === statusFilter;
+      const q = searchQuery.trim().toLowerCase();
+      const matchQuery =
+        !q ||
+        item.targetId.toLowerCase().includes(q) ||
+        item.logId.toLowerCase().includes(q) ||
+        item.evidenceSummary.toLowerCase().includes(q);
+      return matchStatus && matchQuery;
+    });
+  }, [logs, statusFilter, searchQuery]);
+
+  const activeLog =
+    filteredLogs.find((l) => l.logId === selectedLogId) ?? filteredLogs[0] ?? null;
+
+  const handleExportJson = () => {
+    const safeData = sanitizeUiPayload(filteredLogs);
+    const blob = new Blob([JSON.stringify(safeData, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'audit-trail-zero-pii.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const getStatusBadgeClass = (status: AuditEventStatus): string => {
+    switch (status) {
+      case 'APPROVED_SIMULATED':
+      case 'CONSENT_GRANTED':
+        return 'bg-emerald-100 text-emerald-800';
+      case 'BLOCKED_409':
+      case 'CONSENT_REVOKED':
+        return 'bg-red-100 text-red-800';
+      case 'AI_DRAFT':
+        return 'bg-blue-100 text-blue-800';
+      default:
+        return 'bg-slate-100 text-slate-700';
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* Read-Only Banner (Chốt chặn #3: 0 nút Sửa / 0 nút Xóa) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-purple-200 bg-white px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-purple-100 px-3 py-1 text-[13px] font-semibold text-purple-900">
+            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Chỉ đọc (Không Sửa / Không Xóa — INSERT-only)</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-3 py-1 text-[13px] font-semibold text-amber-900">
+            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Zero-PII Log Filter: ACTIVE</span>
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleExportJson}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3.5 py-2 text-[13px] font-semibold text-slate-800 hover:bg-slate-100"
+        >
+          <Download className="h-4 w-4" aria-hidden="true" />
+          <span>Xuất nhật ký (Đã ẩn PII)</span>
+        </button>
+      </div>
+
+      {/* Filter Bar */}
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5">
+        <div className="flex items-center gap-2">
+          <label htmlFor="audit-status-filter" className="text-[13px] font-medium text-slate-700">
+            Trạng thái:
+          </label>
+          <select
+            id="audit-status-filter"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as 'ALL' | AuditEventStatus)}
+            className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-[13px] text-slate-900 focus:border-emerald-700 focus:outline-none"
+          >
+            <option value="ALL">Tất cả</option>
+            <option value="APPROVED_SIMULATED">Đã duyệt (Mô phỏng)</option>
+            <option value="BLOCKED_409">Bị chặn (409)</option>
+            <option value="AI_DRAFT">AI tạo bản nháp</option>
+            <option value="CONSENT_GRANTED">Đã cấp quyền Consent</option>
+            <option value="CONSENT_REVOKED">Đã rút lại Consent</option>
+            <option value="RECON_DONE">Hoàn tất đối soát</option>
+          </select>
+        </div>
+
+        <div className="relative flex-1 min-w-[220px]">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+            aria-hidden="true"
+          />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Tìm mã đơn (vd: ORD-00373) hoặc mã chứng từ..."
+            className="w-full rounded-lg border border-slate-300 bg-slate-50 py-1.5 pl-9 pr-3 text-[13px] text-slate-900 focus:border-emerald-700 focus:outline-none"
+          />
+        </div>
+      </div>
+
+      {/* Immutable Audit Table (0 Edit buttons, 0 Delete buttons) */}
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-[13px]">
+            <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+              <tr>
+                <th className="px-4 py-3 font-semibold">Log ID</th>
+                <th className="px-4 py-3 font-semibold">Thời điểm</th>
+                <th className="px-4 py-3 font-semibold">Đối tượng</th>
+                <th className="px-4 py-3 font-semibold">Trạng thái sự kiện</th>
+                <th className="px-4 py-3 font-semibold">Chứng từ gốc (evidence_records)</th>
+                <th className="px-4 py-3 font-semibold">Người duyệt 1 / 2</th>
+                <th className="px-4 py-3 font-semibold">Kiểm soát</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredLogs.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                    Không có bản ghi nhật ký phù hợp bộ lọc.
+                  </td>
+                </tr>
+              ) : (
+                filteredLogs.map((log) => {
+                  const isSelected = activeLog?.logId === log.logId;
+                  return (
+                    <tr
+                      key={log.logId}
+                      onClick={() => setSelectedLogId(log.logId)}
+                      className={`cursor-pointer transition-colors ${
+                        isSelected ? 'bg-emerald-50/60' : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <td className="px-4 py-3 font-mono font-semibold text-slate-900">
+                        {log.logId}
+                      </td>
+                      <td className="px-4 py-3 tabular-nums text-slate-600">{log.timestamp}</td>
+                      <td className="px-4 py-3 font-mono font-semibold text-slate-900">
+                        {log.targetId}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-block rounded-full px-2.5 py-0.5 text-[13px] font-semibold ${getStatusBadgeClass(
+                            log.status,
+                          )}`}
+                        >
+                          {log.statusLabel}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-slate-700">{log.evidenceSummary}</td>
+                      <td className="px-4 py-3 text-slate-800">{log.approverSummary}</td>
+                      <td className="px-4 py-3 font-medium text-slate-700">{log.controlNote}</td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Bottom Read-Only Masked JSON Preview */}
+      {activeLog && (
+        <div className="rounded-xl border border-slate-800 bg-slate-900 p-4 text-[13px] text-emerald-300 font-mono overflow-x-auto">
+          <div className="mb-1 text-slate-400">
+            JSON READ-ONLY ({activeLog.logId} — Không có API PUT/DELETE):
+          </div>
+          <code>{JSON.stringify(activeLog.rawJson)}</code>
+        </div>
+      )}
+    </div>
+  );
+}
+
