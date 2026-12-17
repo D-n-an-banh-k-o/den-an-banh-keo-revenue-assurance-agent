@@ -24,6 +24,10 @@ public class PiiMasker {
             Pattern.compile("(?<!\\d)(?:\\+84|0)[35789][0-9*xX\\-]{6,10}(?!\\d)");
     private static final Pattern PERSONAL_CK_PATTERN =
             Pattern.compile("^([A-Z][A-Z\\s]{2,45}?)\\s+CK\\b(.*)$");
+    private static final Pattern LABELED_ACCOUNT_PATTERN =
+            Pattern.compile("(?i)\\b(?:STK|TK|so tai khoan|account)\\s*[:#-]?\\s*\\d{8,16}\\b");
+    private static final Pattern RAW_BANK_ACCOUNT_PATTERN =
+            Pattern.compile("\\b\\d{10,16}\\b(?!\\s*(?:VND|vnd|đ|d)\\b)");
 
     private static final Set<String> KNOWN_NON_PERSONAL_COUNTERPARTIES = Set.of(
             "VIETCOMBANK", "TPBANK", "VPBANK", "TECHCOMBANK", "MB", "MBBANK", "ACB", "BIDV", "VIETINBANK",
@@ -83,6 +87,8 @@ public class PiiMasker {
         }
         masked = EMAIL_PATTERN.matcher(masked).replaceAll(EMAIL_MASKED);
         masked = VN_PHONE_PATTERN.matcher(masked).replaceAll(PHONE_MASKED);
+        masked = LABELED_ACCOUNT_PATTERN.matcher(masked).replaceAll(ACCOUNT_MASKED);
+        masked = RAW_BANK_ACCOUNT_PATTERN.matcher(masked).replaceAll(ACCOUNT_MASKED);
         return masked;
     }
 }
