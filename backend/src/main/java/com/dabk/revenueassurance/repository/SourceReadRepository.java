@@ -394,7 +394,7 @@ public class SourceReadRepository {
 
         String bankStmtSql =
                 "SELECT DISTINCT bs.* FROM bank_statement bs "
-                        + "JOIN settlements s ON bs.end_to_end_id = s.bank_reference "
+                        + "JOIN settlements s ON bs.merchant_id = s.merchant_id AND bs.end_to_end_id = s.bank_reference "
                         + "WHERE s.settlement_id IN ("
                         + "  SELECT sl.settlement_id FROM settlement_lines sl "
                         + "  JOIN sales_orders so ON sl.merchant_id = so.merchant_id "

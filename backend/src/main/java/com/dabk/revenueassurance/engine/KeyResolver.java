@@ -8,7 +8,10 @@ import com.dabk.revenueassurance.domain.model.PeriodAdjustmentResult;
 import com.dabk.revenueassurance.domain.model.SettlementLineRecord;
 import com.dabk.revenueassurance.domain.model.SettlementRecord;
 import com.dabk.revenueassurance.repository.JdbcValueHelper;
+import com.dabk.revenueassurance.security.PiiMasker;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -33,6 +36,9 @@ public class KeyResolver {
     public record MerchantEndToEndKey(String merchantId, String endToEndId) {
     }
 
+    public record ProviderTxnKey(String merchantId, String providerTxnId) {
+    }
+
     public record ResolvedPayment(PaymentRecord payment, String resolvedOrderId, boolean mappingMismatch) {
     }
 
@@ -43,9 +49,16 @@ public class KeyResolver {
             Map<String, String> bankStatementIdBySettlementId,
             Map<String, List<BankStatementRecord>> chargebacksByOrderId,
             Map<String, BankStatementRecord> unmatchedTransferByOrderId,
+            Set<String> misallocatedSourceOrderIds,
             List<NonSalesStatementResult> nonSalesStatements,
             List<PeriodAdjustmentResult> periodAdjustments
     ) {
+    }
+
+    private final PiiMasker piiMasker;
+
+    public KeyResolver(PiiMasker piiMasker) {
+        this.piiMasker = piiMasker;
     }
 
     public ResolvedOrderLinks resolve(
@@ -87,15 +100,18 @@ public class KeyResolver {
             if (desc.contains("TRA LAI")) {
                 nonSalesStatements.add(new NonSalesStatementResult(
                         bs.statementLineId(), bs.merchantId(), "NON_SALES_INTEREST",
-                        bs.bookingDate(), bs.amountVnd(), false, bs.counterparty(), bs.description()));
+                        bs.bookingDate(), bs.amountVnd(), false,
+                        maskCounterparty(bs.counterparty()), maskDescription(bs.description())));
             } else if (desc.contains("PHI DICH VU")) {
                 nonSalesStatements.add(new NonSalesStatementResult(
                         bs.statementLineId(), bs.merchantId(), "NON_SALES_BANK_FEE",
-                        bs.bookingDate(), bs.amountVnd(), false, bs.counterparty(), bs.description()));
+                        bs.bookingDate(), bs.amountVnd(), false,
+                        maskCounterparty(bs.counterparty()), maskDescription(bs.description())));
             } else if (desc.contains("BO SUNG VON")) {
                 nonSalesStatements.add(new NonSalesStatementResult(
                         bs.statementLineId(), bs.merchantId(), "NON_SALES_CAPITAL_INJECTION",
-                        bs.bookingDate(), bs.amountVnd(), true, bs.counterparty(), bs.description()));
+                        bs.bookingDate(), bs.amountVnd(), true,
+                        maskCounterparty(bs.counterparty()), maskDescription(bs.description())));
             } else if (bankRef.startsWith("CB-") || desc.startsWith("CHARGEBACK")) {
                 String refToken = extractLastToken(bs.description());
                 String matchedOrderId = refToken != null
@@ -127,7 +143,8 @@ public class KeyResolver {
 
         // Key #4: Prefer TRIM(payments.provider_order_ref) over payments.order_id
         Map<String, List<ResolvedPayment>> paymentsByOrderId = new HashMap<>();
-        Map<String, String> orderIdByProviderTxnId = new HashMap<>();
+        Map<ProviderTxnKey, String> orderIdByProviderTxnId = new HashMap<>();
+        Set<String> misallocatedSourceOrderIds = new HashSet<>();
 
         for (PaymentRecord p : payments) {
             String provRef = JdbcValueHelper.strip(p.providerOrderRef());
@@ -137,6 +154,9 @@ public class KeyResolver {
 
             String resolvedOrderId = mappedOrderId != null ? mappedOrderId : p.orderId();
             boolean mismatch = mappedOrderId != null && !mappedOrderId.equals(p.orderId());
+            if (mismatch && JdbcValueHelper.strip(p.orderId()) != null) {
+                misallocatedSourceOrderIds.add(p.orderId());
+            }
 
             paymentsByOrderId
                     .computeIfAbsent(resolvedOrderId, k -> new ArrayList<>())
@@ -144,7 +164,7 @@ public class KeyResolver {
 
             String txnId = JdbcValueHelper.strip(p.providerTxnId());
             if (txnId != null) {
-                orderIdByProviderTxnId.put(txnId, resolvedOrderId);
+                orderIdByProviderTxnId.put(new ProviderTxnKey(p.merchantId(), txnId), resolvedOrderId);
             }
         }
 
@@ -161,7 +181,9 @@ public class KeyResolver {
                 continue;
             }
             String txnId = JdbcValueHelper.strip(sl.providerTxnId());
-            String resolvedOrderId = txnId != null ? orderIdByProviderTxnId.get(txnId) : null;
+            String resolvedOrderId = txnId != null
+                    ? orderIdByProviderTxnId.get(new ProviderTxnKey(sl.merchantId(), txnId))
+                    : null;
             if (resolvedOrderId == null && ref != null) {
                 resolvedOrderId = orderIdByRef.get(new OrderRefKey(sl.merchantId(), ref));
             }
@@ -183,6 +205,7 @@ public class KeyResolver {
                 bankStatementIdBySettlementId,
                 chargebacksByOrderId,
                 unmatchedTransferByOrderId,
+                Set.copyOf(misallocatedSourceOrderIds),
                 nonSalesStatements,
                 periodAdjustments
         );
@@ -209,17 +232,39 @@ public class KeyResolver {
             if (!isPendingTransfer) {
                 continue;
             }
+            LocalDate orderDate = order.orderTime() != null
+                    ? order.orderTime().withZoneSameInstant(JdbcValueHelper.VN_ZONE).toLocalDate()
+                    : null;
             List<BankStatementRecord> candidates = creditsByMerchant.getOrDefault(order.merchantId(), List.of());
-            for (BankStatementRecord bs : candidates) {
-                if (!usedStmtIds.contains(bs.statementLineId())
-                        && bs.amountVnd() == order.customerPayableVnd()) {
-                    matched.put(order.orderId(), bs);
-                    usedStmtIds.add(bs.statementLineId());
-                    break;
-                }
-            }
+            candidates.stream()
+                    .filter(bs -> !usedStmtIds.contains(bs.statementLineId())
+                            && bs.amountVnd() == order.customerPayableVnd()
+                            && (orderDate == null || bs.bookingDate() == null
+                                    || !bs.bookingDate().isBefore(orderDate)))
+                    .min(Comparator
+                            .comparing(BankStatementRecord::bookingDate,
+                                    Comparator.nullsLast(Comparator.naturalOrder()))
+                            .thenComparing(BankStatementRecord::statementLineId))
+                    .ifPresent(bs -> {
+                        matched.put(order.orderId(), bs);
+                        usedStmtIds.add(bs.statementLineId());
+                    });
         }
         return matched;
+    }
+
+    private String maskCounterparty(String counterparty) {
+        if (counterparty == null || counterparty.isBlank()) {
+            return counterparty;
+        }
+        return piiMasker.maskCounterparty(counterparty);
+    }
+
+    private String maskDescription(String description) {
+        if (description == null || description.isBlank()) {
+            return description;
+        }
+        return piiMasker.maskFreeText(description);
     }
 
     private String extractLastToken(String text) {

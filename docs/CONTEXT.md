@@ -3,17 +3,20 @@
 > Cập nhật qua lệnh `/handoff`. Giữ tài liệu **dưới 150 dòng**.
 
 ## Current Focus
-- Hoàn tất **Bước 2A (`MS3-01` Issue `#27`): KPI & Evidence API** trên nhánh `kpi_and_evidence_api` với **13/13 JUnit 5 tests PASS** (`40/40` merchants `/dashboard` + `/exceptions` trong `1.289 ms`, `0%` PII rò rỉ).
-- Chờ người dùng review và cho phép push Git (`kpi_and_evidence_api` & `DABK-Workspace/returns/ms3/kpi-api-sample-report.md`) trước khi sang **Bước 2B** (Maker-Checker `409`, Consent, AuditLogs, AI Integration).
+- Đã vá đủ **2 🔴 `[BLOCKER]` + 🟡 `[IMPORTANT]` + 🟢 `[POLISH]`** cho **PR `#5` (`MS2-05`) & PR `#33`** trên `reconciliation_engine` & `tran_quang_minh`, đồng thời đồng bộ vào `kpi_and_evidence_api` (**16/16 JUnit 5 tests PASS**).
+- Chờ người dùng xác nhận để push `reconciliation_engine`, `DABK-Workspace` (`tran_quang_minh`), và `kpi_and_evidence_api` trước khi chuyển sang **Bước 2B (`MS4`)**.
 
 ## Completed
 - **Bước 1A & 1B:** Base Spring Boot 3.4.1 (`mode=ro`), 4 SQL khám phá DB, `PiiMasker`, Excel export, Swagger UI, Appendix A Engine (`50/50` Practice Set Pass).
-- **Bước 1C (`MS2-05` + `#10`):** `app_state.sqlite` + trigger bất biến `audit_logs`, Full Reconciliation Engine (`2.400` đơn, `22/22` mã lỗi, 4/4 GroundTruth), đã tạo PR `reconciliation_engine`.
+- **Bước 1C (`MS2-05` + `#10`):**
+  - `V1__init_app_state.sql` + `AppStateMigrationRunner` (kèm trigger append-only `BEFORE UPDATE/DELETE` trên `audit_logs`).
+  - `KeyResolver` (khóa kép `(merchant_id, bank_reference) == (merchant_id, end_to_end_id)` & `(merchant_id, provider_txn_id)`, `misallocatedSourceOrderIds`, mask `non-sales` qua `PiiMasker`, `matchPendingTransfers` lọc `booking_date >= order_date`, `284` non-sales + `24` `adjustment`).
+  - `RootCauseClassifier` (22/22 mã lỗi, bỏ tautology ở `bankConfirmedSettlementIds`, `FALSE_PAYMENT_SUCCESS = 15`, `ORDER_MAPPING_ERROR = 16`, tính `contractualNet` trên `PARTIAL_PAYMENT`) & `ReconciliationEngineService` (tự tính variance `CASH_DRAWER_SHORT`, chạy `2.400` đơn trong `563 ms`).
+  - `FullReconciliationEngineTest` PASS 6/6 + cập nhật `DABK-Workspace/returns/ms2/reconciliation-engine-report.md`.
 - **Bước 2A (`MS3-01` + `#27`):**
   - `CorsConfig` (`:5173`), `TenantFilter` (`403 TENANT_ISOLATION_403` qua `X-Active-Merchant-Id`), tăng cường `PiiMasker`.
   - `ReconciliationSnapshotService`, `EvidenceBuilderSupport`, `MerchantKpiService`, `OrderEvidenceService`, `MerchantController` (`/dashboard`, `/exceptions`), `OrderController` (`/orders/{orderId}`).
-  - `KpiAndEvidenceApiTest` PASS 3/3 (tổng suite `13/13` PASS): 40/40 merchants `< 50ms`/call, tách `sales`/`non_sales` (`NON_SALES_INTEREST` vs `NON_SALES_BANK_FEE` vs `NON_SALES_CAPITAL_INJECTION`), ưu tiên `P1` Customer Money, tách `IN_TRANSIT`, `evidenceRecords` sạch PII cho 4 đơn Demo.
-  - Báo cáo JSON thực tế `DABK-Workspace/returns/ms3/kpi-api-sample-report.md`.
+  - `KpiAndEvidenceApiTest` PASS 3/3 (tổng suite trên `kpi_and_evidence_api`: **16/16 PASS**) + `DABK-Workspace/returns/ms3/kpi-api-sample-report.md`.
 
 ## In Progress / Pending
 - **Bước 2B:** `ApprovalGuardService` (`409` Maker-Checker 1–2 cấp), `Consent`, `AuditLogs`, `ChannelAdvisory`, `AiServiceClient` (`:8001` + Deterministic Fallback).
