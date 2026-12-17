@@ -5,6 +5,7 @@ import com.dabk.revenueassurance.domain.model.BankStatementRecord;
 import com.dabk.revenueassurance.domain.model.CashDrawerDailyRecord;
 import com.dabk.revenueassurance.domain.model.CodShipmentRecord;
 import com.dabk.revenueassurance.domain.model.ContractRecord;
+import com.dabk.revenueassurance.domain.model.GlJournalRecord;
 import com.dabk.revenueassurance.domain.model.MerchantRecord;
 import com.dabk.revenueassurance.domain.model.OpsTicketRecord;
 import com.dabk.revenueassurance.domain.model.OrderRecord;
@@ -208,12 +209,35 @@ public class SourceReadRepository {
     }
 
     public List<MerchantRecord> loadAllMerchants() {
-        String sql = "SELECT merchant_id, business_type, vat_registered FROM merchants ORDER BY merchant_id";
+        String sql = "SELECT merchant_id, trade_name, business_type, vat_registered, bank_name, channels "
+                + "FROM merchants ORDER BY merchant_id";
         return sourceJdbc.sql(sql)
                 .query((rs, rowNum) -> new MerchantRecord(
                         JdbcValueHelper.strip(rs.getObject("merchant_id")),
+                        JdbcValueHelper.strip(rs.getObject("trade_name")),
                         JdbcValueHelper.strip(rs.getObject("business_type")),
-                        JdbcValueHelper.safeIntOrZero(rs.getObject("vat_registered")) == 1
+                        JdbcValueHelper.safeIntOrZero(rs.getObject("vat_registered")) == 1,
+                        JdbcValueHelper.strip(rs.getObject("bank_name")),
+                        JdbcValueHelper.strip(rs.getObject("channels"))
+                ))
+                .list();
+    }
+
+    public List<GlJournalRecord> loadAllGlJournals() {
+        String sql = "SELECT journal_id, line_no, merchant_id, order_id, posted_at, account_code, "
+                + "debit_vnd, credit_vnd, memo "
+                + "FROM gl_journal ORDER BY journal_id, CAST(NULLIF(line_no, '') AS INTEGER)";
+        return sourceJdbc.sql(sql)
+                .query((rs, rowNum) -> new GlJournalRecord(
+                        JdbcValueHelper.strip(rs.getObject("journal_id")),
+                        JdbcValueHelper.safeIntOrZero(rs.getObject("line_no")),
+                        JdbcValueHelper.strip(rs.getObject("merchant_id")),
+                        JdbcValueHelper.strip(rs.getObject("order_id")),
+                        JdbcValueHelper.strip(rs.getObject("posted_at")),
+                        JdbcValueHelper.strip(rs.getObject("account_code")),
+                        JdbcValueHelper.safeLongOrZero(rs.getObject("debit_vnd")),
+                        JdbcValueHelper.safeLongOrZero(rs.getObject("credit_vnd")),
+                        JdbcValueHelper.strip(rs.getObject("memo"))
                 ))
                 .list();
     }

@@ -43,11 +43,15 @@
 
 ## Giai đoạn 2: KPI & Evidence API + Chốt chặn Bảo mật Mục 6.4 (`backend/` — `MS3-01` Issue `#27`)
 
-### Bước 2A — Kế hoạch KPI & Evidence API (`MS3-01` Issue `#27`, Chờ xác nhận)
-- [ ] `TenantFilter.java` & `CorsConfig.java`: cho phép Frontend `:5173`, đối chiếu `X-Active-Merchant-Id` với `{merchantId}` (lệch → **`403 Forbidden`** chuẩn `TenantForbiddenError`).
-- [ ] `domain/dto/` & `MerchantKpiService.java` & `OrderEvidenceService.java`: trả KPI cho **40/40 merchants** (`< 500ms`), khớp 100% `frontend/src/types/revenue.ts` (`MerchantDashboardData`, `OrderDetailData`, `view_mode=accountant|owner`, tách `nonSalesItems`, `evidenceLayers` + mảng `evidenceRecords` đã qua `PiiMasker`) kèm `matchRate`, `effectiveFeeBps`, `deductionsVnd`, `avgSettlementDays`, `ageingBuckets`, `rmRiskSignals`.
-- [ ] `MerchantController.java` (`GET /api/merchants/{id}/dashboard`, `GET /api/merchants/{id}/exceptions`) & `OrderController.java` (`GET /api/merchants/{id}/orders/{orderId}`).
-- [ ] `KpiAndEvidenceApiTest.java` (40 merchants `< 500ms`, `403`, 0% PII) & `DABK-Workspace/returns/ms3/kpi-api-sample-report.md` (`MCH-011`, `MCH-018`, `MCH-002`).
+### Bước 2A — KPI & Evidence API (`MS3-01` Issue `#27`, Đã xong & kiểm thử)
+- **Nhánh làm việc:** `kpi_and_evidence_api` (tách từ `reconciliation_engine`); báo cáo mẫu đặt tại `DABK-Workspace/returns/ms3/kpi-api-sample-report.md` (nhánh `tran_quang_minh`, chưa push).
+- **Danh sách file đã tạo/sửa & kết quả kiểm chứng:**
+  - [x] Mở rộng `MerchantRecord.java`, thêm `GlJournalRecord.java` & cập nhật `SourceReadRepository.java`: tải `trade_name`, `bank_name`, `channels` (40 merchants) và `gl_journal`.
+  - [x] `config/CorsConfig.java` & `config/TenantFilter.java`: bật CORS cho `http://localhost:5173`; lọc `/api/merchants/{merchantId}/**` đối chiếu `X-Active-Merchant-Id` — thiếu hoặc lệch trả **`403 Forbidden`** chuẩn `TenantForbiddenErrorResponse` (`TENANT_ISOLATION_403`).
+  - [x] `domain/dto/` (`MerchantDashboardResponse.java`, `MerchantExceptionListResponse.java`, `OrderDetailResponse.java`, `EvidenceRecordsDto.java`, `TenantForbiddenErrorResponse.java`) & tăng cường `PiiMasker.java`: khớp `frontend/src/types/revenue.ts` + bổ sung KPI Issue `#27` (`matchRate`, `effectiveFeeBps`, `deductionsVnd`, `avgSettlementDays`, `channelBreakdown`, `ageingBuckets`, `salesVsNonSales`, `rmRiskSignals`, `evidenceRecords`).
+  - [x] `service/ReconciliationSnapshotService.java`, `EvidenceBuilderSupport.java`, `MerchantKpiService.java`, `OrderEvidenceService.java`: trả KPI cho **40/40 merchants** (tổng 40 merchants `/dashboard` + `/exceptions` = **`1.289 ms`**, `< 50 ms`/call), xếp `P1` Customer Money đầu tiên, tách rạch ròi `IN_TRANSIT` (`P4`), tách `sales` vs `non_sales` (gồm `NON_SALES_INTEREST`, `NON_SALES_BANK_FEE`, `NON_SALES_CAPITAL_INJECTION`), trả `evidenceRecords` sạch PII.
+  - [x] `api/MerchantController.java` (`GET /api/merchants/{merchantId}/dashboard`, `GET /api/merchants/{merchantId}/exceptions`) & `api/OrderController.java` (`GET /api/merchants/{merchantId}/orders/{orderId}`).
+  - [x] `KpiAndEvidenceApiTest.java`: **13/13 JUnit 5 tests PASS** (`KpiAndEvidenceApiTest`: 3/3, `FullReconciliationEngineTest`: 3/3, `PracticeSetVerificationTest`: 2/2, `ReadOnlyAndExtractTest`: 5/5) + xuất `DABK-Workspace/returns/ms3/kpi-api-sample-report.md` cho `MCH-011`, `MCH-018`, `MCH-002` & 4 đơn Demo (chưa push Git).
 
 ### Bước 2B — Chốt chặn Bảo mật & AI Integration (`MS3` / `MS4`)
 - [x] `PiiMasker.java`: che `customer_name`, `payer_name`, SĐT, email, STK, `counterparty`/`description`.
