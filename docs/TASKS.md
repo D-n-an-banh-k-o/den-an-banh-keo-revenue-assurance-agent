@@ -28,11 +28,31 @@
 - [x] `PracticeSetVerificationTest.java`: **7/7 JUnit 5 tests PASS** (`PracticeSetVerificationTest`: 2/2, `ReadOnlyAndExtractTest`: 5/5) — khớp **50/50 đơn (100%)** `practice_t2_payouts.csv` không hardcode.
 - [x] Xuất báo cáo `DABK-Workspace/returns/ms1/practice-set-test-report.md`.
 
-## Giai đoạn 2: REST API, Maker-Checker & Audit (`backend/`)
-- [ ] Cài đặt `TenantFilter.java`: đối chiếu `X-Active-Merchant-Id` với `{merchantId}` (lệch → **`403 Forbidden`**).
-- [ ] Cài đặt `PiiMasker.java`: che `customer_name`, `payer_name`, SĐT, email, STK trước khi ra log / gọi `ai/`.
+### Bước 1C — Full Reconciliation Engine (`MS2-05` & Issue `#10`, Đã xong & kiểm thử)
+- **Nguồn đầu vào đã đồng bộ:** `DABK-Workspace/returns/ms2/business-rules-matrix.docx` (`RULE-01`..`RULE-05`, Bảng 4.1), `returns/ms1/demo-4-cases-groundtruth.xlsx`, Issue `#10` & `#19`.
+- [x] `backend/src/main/resources/db/migration/V1__init_app_state.sql` + `AppStateMigrationRunner.java`: khởi tạo `app_state.sqlite` gồm 4 bảng (`reconciliation_cases`, `approval_requests`, `audit_logs` kèm SQLite trigger `BEFORE UPDATE` / `BEFORE DELETE` `RAISE(ABORT, ...)` bất biến append-only, `merchant_consents`).
+- [x] `domain/enums/` (`RootCauseCode` đủ 22 mã, `PriorityTier`, `BucketType`) & `domain/model/` (`SettlementRecord`, `BankStatementRecord`, `RefundRecord`, `CodShipmentRecord`, `ArSubledgerRecord`, `CashDrawerDailyRecord`, `OpsTicketRecord`, `ReconciliationCaseResult`, `ReconciliationSummaryResult`, `NonSalesStatementResult`, `PeriodAdjustmentResult`).
+- [x] Mở rộng `SourceReadRepository.java` (0 ORM, dùng `JdbcClient` + `JdbcValueHelper`) tải đủ 18 bảng nguồn.
+- [x] `KeyResolver.java`, `RootCauseClassifier.java`, `ReconciliationEngineService.java`:
+  - Khóa kép Issue `#10` (#1): `(merchant_id, bank_reference) == (merchant_id, end_to_end_id)`.
+  - Gom đủ mọi payment `success` Issue `#10` (#2): bắt đúng `DUPLICATE_CAPTURE` (`ORD-00373`, `-922.807` VND).
+  - Tách nhánh `CASH` Issue `#10` (#3): bypass hợp đồng/SLA, `15` ngày `CASH_DRAWER_SHORT` (`1.022.000` VND).
+  - Phân loại đủ **22/22 `root_cause_code`** (`367` exception + `220` `IN_TRANSIT` + `1.813` `NONE` = `2.400` đơn), tách `284` non-sales (`4` AML `BO SUNG VON`) & `24` period adjustments, chạy hết `717 ms` (`< 5s`).
+- [x] `FullReconciliationEngineTest.java`: **10/10 JUnit 5 tests PASS** (`FullReconciliationEngineTest`: 3/3, `PracticeSetVerificationTest`: 2/2, `ReadOnlyAndExtractTest`: 5/5) — khớp 100% 4 đơn GroundTruth (`ORD-00373`, `ORD-00047`, `ORD-02186`, `ORD-01386`), trigger `audit_logs` bất biến.
+- [x] Viết báo cáo `DABK-Workspace/returns/ms2/reconciliation-engine-report.md` (chưa push Git).
+
+## Giai đoạn 2: KPI & Evidence API + Chốt chặn Bảo mật Mục 6.4 (`backend/` — `MS3-01` Issue `#27`)
+
+### Bước 2A — Kế hoạch KPI & Evidence API (`MS3-01` Issue `#27`, Chờ xác nhận)
+- [ ] `TenantFilter.java` & `CorsConfig.java`: cho phép Frontend `:5173`, đối chiếu `X-Active-Merchant-Id` với `{merchantId}` (lệch → **`403 Forbidden`** chuẩn `TenantForbiddenError`).
+- [ ] `domain/dto/` & `MerchantKpiService.java` & `OrderEvidenceService.java`: trả KPI cho **40/40 merchants** (`< 500ms`), khớp 100% `frontend/src/types/revenue.ts` (`MerchantDashboardData`, `OrderDetailData`, `view_mode=accountant|owner`, tách `nonSalesItems`, `evidenceLayers` + mảng `evidenceRecords` đã qua `PiiMasker`) kèm `matchRate`, `effectiveFeeBps`, `deductionsVnd`, `avgSettlementDays`, `ageingBuckets`, `rmRiskSignals`.
+- [ ] `MerchantController.java` (`GET /api/merchants/{id}/dashboard`, `GET /api/merchants/{id}/exceptions`) & `OrderController.java` (`GET /api/merchants/{id}/orders/{orderId}`).
+- [ ] `KpiAndEvidenceApiTest.java` (40 merchants `< 500ms`, `403`, 0% PII) & `DABK-Workspace/returns/ms3/kpi-api-sample-report.md` (`MCH-011`, `MCH-018`, `MCH-002`).
+
+### Bước 2B — Chốt chặn Bảo mật & AI Integration (`MS3` / `MS4`)
+- [x] `PiiMasker.java`: che `customer_name`, `payer_name`, SĐT, email, STK, `counterparty`/`description`.
 - [ ] Cài đặt `ApprovalGuardService.java`: cấm tạo đề xuất cho `NONE`/`IN_TRANSIT` (`400`), bắt buộc **2 người duyệt khác nhau** khi `> 1.000.000 VND` hoặc `changes_books = true` (**`409 Conflict`** nếu thiếu/trùng).
-- [ ] Hoàn thiện Controllers (`MerchantController`, `OrderController`, `ApprovalController`, `DiscoveryController`), luồng `POST /consent` + `GET /verified-revenue`, và `AiServiceClient.java` (có Deterministic Fallback).
+- [ ] Hoàn thiện `ApprovalController`, `POST /consent`, `GET /verified-revenue`, `GET /audit-logs`, `GET /channel-recommendation` và `AiServiceClient.java` (gọi `:8001` có Deterministic Fallback).
 - [ ] Viết & chạy JUnit 5 `SecurityGuardTest.java` kiểm chứng `403` cross-tenant, `409` Maker-Checker, Consent gate và `PiiMasker`.
 
 ## Giai đoạn 3: AI Service & PII Guard (`ai/` — DEV 2 / Integration)

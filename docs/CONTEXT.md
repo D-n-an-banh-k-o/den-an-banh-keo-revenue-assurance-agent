@@ -3,26 +3,26 @@
 > Cập nhật qua lệnh `/handoff`. Giữ tài liệu **dưới 150 dòng**.
 
 ## Current Focus
-- Hoàn tất **Bước 1B: Deterministic Engine Phụ lục A** (`SandboxCalendar`, `ContractFeeCalculator`, `KeyResolver`, `AppendixAEngineService`) đạt **50/50 Pass** trên `practice_t2_payouts.csv`.
-- Sẵn sàng chuyển sang **Bước 1C**: `app_state.sqlite` migration + `RootCauseClassifier` (22 mã lỗi, `cash_drawer_daily`, `TRANSFER_UNMATCHED`, `open_exposure_vnd`, phân giỏ Đỏ/Vàng/Xanh).
+- Hoàn tất **Bước 1C (`MS2-05` + Issue `#10`): Full Deterministic Reconciliation Engine (2.400 đơn, 22/22 mã lỗi)** với **10/10 JUnit 5 tests PASS** (`717 ms`).
+- Sẵn sàng triển khai **Bước 2A (`MS3-01` — Issue `#27`): KPI & Evidence API** khớp 100% `frontend/src/types/revenue.ts` & `apiClient.ts`.
 
 ## Completed
-- **Bước 1A & PII Guard:** Base Spring Boot 3.4.1 (`mode=ro`), 4 SQL khám phá DB, `PiiMasker` che toàn bộ PII (`[BUYER_NAME_MASKED]`, `[PHONE_MASKED]`, `[ADDRESS_MASKED]`, `[EMAIL_MASKED]`, `[ACCOUNT_MASKED]`), xuất lại `raw-demo-orders-extract.xlsx` sạch PII & copy sang `DABK-Workspace/returns/ms1/`, Swagger UI (`/swagger-ui.html`).
-- **Bước 1B:** Domain records + `SandboxCalendar` + `ContractFeeCalculator` + `KeyResolver` + `AppendixAEngineService`.
-- **Kiểm thử thực tế PASS 7/7 JUnit 5 tests (`.\mvnw.cmd test`):**
-  - `PracticeSetVerificationTest` (2/2): khớp **50/50 đơn (100%)** `practice_t2_payouts.csv` (gồm 8 ca `NULL`, `ORD-00223` `CARD` rail indeterminate, `ORD-00409` lệch `provider_order_ref`, MoMo `15/10`, lễ `02/09`, COD 7 ngày) + kiểm chứng 3 đơn mẫu (`ORD-00047`, `ORD-00373`, `ORD-02186`).
-  - `ReadOnlyAndExtractTest` (5/5): `mode=ro` chặn ghi, 4 SQL khớp tổng DB, Excel & Swagger UI `200 OK`.
-- Xuất báo cáo `DABK-Workspace/returns/ms1/practice-set-test-report.md`.
+- **Bước 1A & 1B:** Base Spring Boot 3.4.1 (`mode=ro`), 4 SQL khám phá DB, `PiiMasker`, Excel export, Swagger UI, Appendix A Engine (`50/50` Practice Set Pass).
+- **Bước 1C (`MS2-05` + `#10`):**
+  - `V1__init_app_state.sql` + `AppStateMigrationRunner` (kèm trigger append-only `BEFORE UPDATE/DELETE` trên `audit_logs`).
+  - `KeyResolver` (khóa kép `(merchant_id, bank_reference) == (merchant_id, end_to_end_id)`, `CHARGEBACK`, `TRANSFER_UNMATCHED`, tách `284` non-sales + `24` `adjustment`).
+  - `RootCauseClassifier` (22/22 mã lỗi) & `ReconciliationEngineService` (xử lý `2.400` đơn trong `717 ms`).
+  - `FullReconciliationEngineTest` PASS 3/3 (tổng suite `10/10` PASS): khớp 100% 4 đơn GroundTruth (`ORD-00373`, `ORD-00047`, `ORD-02186`, `ORD-01386`), 15 `CASH_DRAWER_SHORT` (`1.022.000đ`), 220 `IN_TRANSIT` (`0` exception).
+  - Báo cáo `DABK-Workspace/returns/ms2/reconciliation-engine-report.md`.
 
 ## In Progress / Pending
-- Push code Bước 1B lên GitHub (`den-an-banh-keo-revenue-assurance-agent`) & báo cáo lên `DABK-Workspace` khi được xác nhận.
-- **Bước 1C & Giai đoạn 2:** `app_state.sqlite` migration, `RootCauseClassifier` (22 mã lỗi), REST API (`TenantFilter`, `PiiMasker`, `ApprovalGuardService` `409`, `Consent`, `Audit Trail`).
-- **Giai đoạn 3 & 4:** `ai/` (FastAPI + Gemini) và `frontend/` (React).
+- **Bước 2A (`MS3-01` Issue `#27`):** `TenantFilter` (`403` qua `X-Active-Merchant-Id`), `CorsConfig`, `MerchantKpiService`, `OrderEvidenceService`, `MerchantController` (`/dashboard`, `/exceptions`), `OrderController` (`/orders/{orderId}`), `KpiAndEvidenceApiTest` & `returns/ms3/kpi-api-sample-report.md`.
+- **Bước 2B:** `ApprovalGuardService` (`409` Maker-Checker 1–2 cấp), `Consent`, `AuditLogs`, `ChannelAdvisory`, `AiServiceClient`.
+- Push Git khi được xác nhận (`reconciliation_engine` & `DABK-Workspace`).
 
 ## Key Decisions & Gotchas
-- **Card rail indeterminate (`ORD-00223`):** Khi phí thẻ thực thu không khớp `CARD_DOM` lẫn `CARD_INT`, `contractualNetVnd` trả `null` để khớp `practice_t2_payouts.csv`, còn `exposureNetBasisVnd` fallback về `CARD_DOM` với cờ `railAssumedDomestic = true`.
-- **Xung đột `payments.order_id` (`ORD-00409`):** `KeyResolver` ưu tiên `TRIM(payments.provider_order_ref)` khớp `TRIM(sales_orders.channel_order_ref)`.
-- **Môi trường test:** JUnit 5 chạy qua `.\mvnw.cmd test` (JDK 21), đọc đường dẫn `PRACTICE_SET_PATH` từ `.env`.
+- **Số lượng `IN_TRANSIT` theo `sla_policies.csv` (`220` vs `208`):** `GRABFOOD` có `sla_business_days = 7`, tạo thêm 12 đơn trong hạn (`207 + 12 = 219` theo lịch + `1` đơn `ORD-02400` COD `pending` ngày `02/12` = `220` đơn `IN_TRANSIT`, `is_exception = 0`).
+- **Tách biệt `app_state.sqlite`:** Chỉ `AppStateMigrationRunner` ghi vào `app_state.sqlite`; `revenue_assurance.sqlite` giữ nguyên `mode=ro`.
 
 ## Known Issues
-- Chưa push commit Bước 1B lên remote theo yêu cầu giữ local của user.
+- Chưa push commit `MS2-05` lên GitHub theo yêu cầu giữ local của user.
