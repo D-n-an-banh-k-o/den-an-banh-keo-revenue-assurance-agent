@@ -9,6 +9,8 @@ public record OrderRecord(
         String channelOrderRef,
         ZonedDateTime orderTime,
         String fulfillmentStatus,
+        ZonedDateTime promiseDeliverBy,
+        ZonedDateTime deliveredAt,
         String omsPaymentStatus,
         String omsSettlementStatus,
         long gmvVnd,
