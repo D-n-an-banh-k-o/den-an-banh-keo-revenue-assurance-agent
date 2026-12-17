@@ -8,4 +8,7 @@ public record MerchantRecord(
         String bankName,
         String channels
 ) {
+    public MerchantRecord(String merchantId, String businessType, boolean vatRegistered) {
+        this(merchantId, merchantId, businessType, vatRegistered, "", "");
+    }
 }
