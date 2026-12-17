@@ -107,7 +107,8 @@ public class ReconciliationEngineService {
                     ticketsByOrder.getOrDefault(order.orderId(), List.of()),
                     contractsByMerchant.getOrDefault(order.merchantId(), List.of()),
                     slaByKey,
-                    cashShortageByOrder.get(order.orderId())
+                    cashShortageByOrder.get(order.orderId()),
+                    links.misallocatedSourceOrderIds().contains(order.orderId())
             );
 
             List<String> paymentIds = orderPayments.stream()
@@ -208,6 +209,7 @@ public class ReconciliationEngineService {
         }
 
         Map<MerchantDateKey, List<OrderRecord>> cashOrdersByDay = new HashMap<>();
+        Map<MerchantDateKey, Long> cashCollectedSumByDay = new HashMap<>();
         for (OrderRecord order : orders) {
             List<ResolvedPayment> rps = paymentsByOrderId.getOrDefault(order.orderId(), List.of());
             for (ResolvedPayment rp : rps) {
@@ -216,9 +218,11 @@ public class ReconciliationEngineService {
                     LocalDate d = (p.completedAt() != null ? p.completedAt() : order.orderTime())
                             .withZoneSameInstant(JdbcValueHelper.VN_ZONE)
                             .toLocalDate();
+                    MerchantDateKey dayKey = new MerchantDateKey(order.merchantId(), d);
                     cashOrdersByDay
-                            .computeIfAbsent(new MerchantDateKey(order.merchantId(), d), k -> new ArrayList<>())
+                            .computeIfAbsent(dayKey, k -> new ArrayList<>())
                             .add(order);
+                    cashCollectedSumByDay.merge(dayKey, p.amountVnd(), Long::sum);
                     break;
                 }
             }
@@ -226,15 +230,17 @@ public class ReconciliationEngineService {
 
         Map<String, Long> shortageByOrder = new HashMap<>();
         for (CashDrawerDailyRecord drawer : cashDrawers) {
-            if (drawer.varianceVnd() < 0) {
-                List<OrderRecord> candidates = cashOrdersByDay.getOrDefault(
-                        new MerchantDateKey(drawer.merchantId(), drawer.businessDate()), List.of());
+            MerchantDateKey dayKey = new MerchantDateKey(drawer.merchantId(), drawer.businessDate());
+            long expectedCash = cashCollectedSumByDay.getOrDefault(dayKey, 0L);
+            long computedVariance = drawer.countedCashVnd() - expectedCash;
+            if (computedVariance < 0 && expectedCash > 0) {
+                List<OrderRecord> candidates = cashOrdersByDay.getOrDefault(dayKey, List.of());
                 candidates.stream()
                         .max(Comparator
                                 .comparingLong(OrderRecord::customerPayableVnd)
                                 .thenComparing(OrderRecord::orderId))
                         .ifPresent(target -> shortageByOrder.put(
-                                target.orderId(), Math.abs(drawer.varianceVnd())));
+                                target.orderId(), Math.abs(computedVariance)));
             }
         }
         return shortageByOrder;

@@ -72,7 +72,8 @@ public class RootCauseClassifier {
             List<OpsTicketRecord> orderTickets,
             List<ContractRecord> merchantContracts,
             Map<String, SlaPolicyRecord> slaByKey,
-            Long cashShortageVnd) {
+            Long cashShortageVnd,
+            boolean isMisallocatedSourceOrder) {
 
         List<PaymentRecord> allPayments = resolvedPayments.stream().map(ResolvedPayment::payment).toList();
         boolean hasMappingMismatch = resolvedPayments.stream().anyMatch(ResolvedPayment::mappingMismatch);
@@ -85,8 +86,7 @@ public class RootCauseClassifier {
 
         // Check settled lines strictly confirmed in bank_statement via composite key (merchant_id, end_to_end_id)
         List<SettlementLineRecord> settledLines = orderSettlementLines.stream()
-                .filter(sl -> bankConfirmedSettlementIds.contains(sl.settlementId())
-                        || orderSettlementLines.stream().anyMatch(x -> x.settlementId().equals(sl.settlementId())))
+                .filter(sl -> bankConfirmedSettlementIds.contains(sl.settlementId()))
                 .toList();
         long actualSettledWithoutChargeback = settledLines.stream().mapToLong(SettlementLineRecord::amountVnd).sum();
         long chargebackAmountSum = orderChargebacks.stream().mapToLong(BankStatementRecord::amountVnd).sum(); // negative
@@ -96,11 +96,11 @@ public class RootCauseClassifier {
                 .filter(PaymentRecord::isSuccessfulCaptureOrCodCollected)
                 .toList();
 
-        // Check FALSE_PAYMENT_SUCCESS: OMS says paid & books closed bank, but 0 payments OR only failed payments
+        // Check FALSE_PAYMENT_SUCCESS / ORDER_MAPPING_ERROR / PARTIAL / TRANSFER / HELD / IN_TRANSIT
         if (validPayments.isEmpty()) {
             return classifyWithoutSuccessfulCapture(
                     order, merchant, allPayments, matchedUnmatchedTransfer, ar,
-                    merchantContracts, slaByKey, actualSettledNet);
+                    merchantContracts, slaByKey, actualSettledNet, isMisallocatedSourceOrder);
         }
 
         PaymentRecord primaryPayment = validPayments.getFirst();
@@ -301,9 +301,19 @@ public class RootCauseClassifier {
             ArSubledgerRecord ar,
             List<ContractRecord> merchantContracts,
             Map<String, SlaPolicyRecord> slaByKey,
-            long actualSettledNet) {
+            long actualSettledNet,
+            boolean isMisallocatedSourceOrder) {
 
         if (allPayments.isEmpty()) {
+            if (isMisallocatedSourceOrder) {
+                return new ClassificationOutput(
+                        RootCauseCode.ORDER_MAPPING_ERROR,
+                        order.customerPayableVnd(), actualSettledNet, 0L,
+                        null, null, false, true, false, true, 2,
+                        null, order.channelCode(), "UNKNOWN",
+                        "Don bi gan nham payment tren OMS (da chuyen payment sang don dung theo provider_order_ref); can dieu chinh phan bo so sach."
+                );
+            }
             // No payment in gateway while OMS/books closed as paid
             boolean booksClosed = "paid".equals(order.omsPaymentStatus())
                     || (ar != null && ar.bankBookedVnd() > 0);
@@ -342,11 +352,12 @@ public class RootCauseClassifier {
         }
 
         if ("partial".equals(p.status())) {
+            ContractualAmounts partialAmounts = feeCalculator.calcContractualNet(order, merchant, p, selected);
             long shortage = order.customerPayableVnd() - p.amountVnd();
             int levels = shortage > 1_000_000L ? 2 : 1;
             return new ClassificationOutput(
                     RootCauseCode.PARTIAL_PAYMENT,
-                    null, actualSettledNet, shortage,
+                    partialAmounts.exposureNetBasisVnd(), actualSettledNet, shortage,
                     null, null, false, true, false, false, levels,
                     selected.contract().contractId(), p.providerCode(), p.methodCode(),
                     "Khach thanh toan thieu: da thu " + p.amountVnd() + " / " + order.customerPayableVnd() + " VND."
