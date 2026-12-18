@@ -53,11 +53,22 @@
   - [x] `api/MerchantController.java` (`GET /api/merchants/{merchantId}/dashboard`, `GET /api/merchants/{merchantId}/exceptions`) & `api/OrderController.java` (`GET /api/merchants/{merchantId}/orders/{orderId}`).
   - [x] `KpiAndEvidenceApiTest.java`: **13/13 JUnit 5 tests PASS** (`KpiAndEvidenceApiTest`: 3/3, `FullReconciliationEngineTest`: 3/3, `PracticeSetVerificationTest`: 2/2, `ReadOnlyAndExtractTest`: 5/5) + xuất `DABK-Workspace/returns/ms3/kpi-api-sample-report.md` cho `MCH-011`, `MCH-018`, `MCH-002` & 4 đơn Demo (chưa push Git).
 
-### Bước 2B — Chốt chặn Bảo mật & AI Integration (`MS3` / `MS4`)
-- [x] `PiiMasker.java`: che `customer_name`, `payer_name`, SĐT, email, STK, `counterparty`/`description`.
-- [ ] Cài đặt `ApprovalGuardService.java`: cấm tạo đề xuất cho `NONE`/`IN_TRANSIT` (`400`), bắt buộc **2 người duyệt khác nhau** khi `> 1.000.000 VND` hoặc `changes_books = true` (**`409 Conflict`** nếu thiếu/trùng).
-- [ ] Hoàn thiện `ApprovalController`, `POST /consent`, `GET /verified-revenue`, `GET /audit-logs`, `GET /channel-recommendation` và `AiServiceClient.java` (gọi `:8001` có Deterministic Fallback).
-- [ ] Viết & chạy JUnit 5 `SecurityGuardTest.java` kiểm chứng `403` cross-tenant, `409` Maker-Checker, Consent gate và `PiiMasker`.
+### Bước 2B — Kế hoạch Chốt chặn Bảo mật & Hardening (`MS4-01` Issue `#38`, Hoàn tất local — 19/19 PASS)
+- **Nhánh làm việc:** `security_controls` (tách từ `main` mới nhất `85cad1e`); báo cáo log kiểm thử tại `DABK-Workspace/returns/ms4/security-api-test-log.md` (nhánh `tran_quang_minh`, đồng bộ `origin/main` `fc61757`).
+- **Phạm vi file đã tạo/sửa:**
+  - [x] `PiiMasker.java`: đã che `customer_name`, `payer_name`, SĐT, email, STK, `counterparty`/`description`.
+  - [x] `db/migration/V2__extend_app_state.sql` & `AppStateMigrationRunner.java`: chạy migration append-only bổ sung cột (`order_id`, `note` cho `approval_requests`; `actor_1`, `actor_2`, `action`, `status_after`, `evidence_summary`, `control_note`, `raw_json` cho `audit_logs`, giữ nguyên `V1` & 2 SQLite trigger `BEFORE UPDATE`/`BEFORE DELETE`).
+  - [x] `domain/exception/` (`TenantForbiddenException.java`, `ApprovalConflictException.java`, `ConsentRequiredException.java`, `BadRequestException.java`, `ResourceNotFoundException.java`), `domain/dto/ApiErrorResponse.java` & `api/GlobalExceptionHandler.java` (`@RestControllerAdvice`): chuẩn hóa `403` (`TENANT_ISOLATION_403` / `CONSENT_REQUIRED_403`), `409` (`MAKER_CHECKER_CONFLICT_409` / `IN_TRANSIT_LOCKED_409`), `400`, `404` không lộ thông tin merchant khác.
+  - [x] `config/TenantFilter.java`: hardening chặn path traversal/obfuscation (`..`, `//`, `;`, `%2f`/`%2F`, `%5c`/`%5C`, `\`, `%00`, `%` sai cú pháp) bằng `403 TENANT_ISOLATION_403` (tránh `500` từ `URLDecoder`).
+  - [x] `domain/dto/` (`ApproveOrderRequestDto.java`, `CreateApprovalRequestDto.java`, `ApprovalActionResponseDto.java`, `AuditLogEntryDto.java`, `ConsentStatusResponseDto.java`, `ConsentUpdateRequestDto.java`, `VerifiedRevenueResponseDto.java`) & bổ sung KPI polish (`grossOpenExposureVnd`, `periodAdjustmentsVnd`, `settledMatchRate`, đồng bộ `affectsBooks` với `changesBooks`).
+  - [x] `repository/AppStateRepository.java`: dùng `JdbcClient` (`appJdbcClient`) đọc/ghi `approval_requests`, `merchant_consents` và **chỉ `INSERT`/`SELECT`** trên `audit_logs`.
+  - [x] `security/ApprovalGuardService.java` & `service/ConsentService.java`:
+    - State machine `PROPOSED` → `PENDING_SECOND_APPROVAL` (khi `abs(amount) > 1.000.000 VND` hoặc `changesBooks == true`, gồm cả HKD `ORD-01386`) → `APPROVED_SIMULATED`.
+    - Trả **`409 Conflict`** và ghi `BLOCKED_409` vào `audit_logs` (`noRollbackFor = ApprovalConflictException.class`) nếu trùng `approver_1`/`approver_2` (sau normalize), thiếu/bỏ qua `approver_2`, hoặc cố duyệt đơn `IN_TRANSIT`/`NONE` (`ORD-02186`).
+    - Quản lý `GET/POST /consent` (mặc định chưa cấp quyền, bắt buộc `explicitConfirmed == true`, hỗ trợ cấp & rút lại, ghi `CONSENT_GRANTED`/`CONSENT_REVOKED`) và khóa `GET /verified-revenue` (`403`) khi chưa có Consent.
+  - [x] `api/OrderController.java` (`POST /api/merchants/{merchantId}/orders/{orderId}/approve`), `api/ApprovalController.java` (`/approvals`, `/approvals/{requestId}/approve`, `/reject`), `api/MerchantController.java` (`GET /audit-logs`, `GET/POST /consent`, `GET /verified-revenue`).
+  - [x] Polish `OrderEvidenceService.java` (ghép `PAY-...` vào Layer 2 COD, phrasing HKD `Chủ hộ & Đồng chủ hộ / Kế toán dịch vụ`) & `MerchantKpiService.java` (`grossOpenExposureVnd`, `periodAdjustmentsVnd`, `settledMatchRate`).
+  - [x] `SecurityGuardTest.java` & cập nhật `KpiAndEvidenceApiTest.java` (`assertZeroPii` cho `/orders/{orderId}` + `payer_name`/`bank_account_name`), xuất `DABK-Workspace/returns/ms4/security-api-test-log.md` (19/19 JUnit 5 PASS).
 
 ## Giai đoạn 3: AI Service & PII Guard (`ai/` — DEV 2 / Integration)
 - [ ] Khởi tạo FastAPI (`ai/app/main.py`, `requirements.txt`) lắng nghe `:8001` cho `/internal/explain`, `/internal/channel-advice`, `/health`.

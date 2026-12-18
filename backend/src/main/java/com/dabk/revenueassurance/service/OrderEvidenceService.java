@@ -5,6 +5,8 @@ import com.dabk.revenueassurance.domain.dto.OrderDetailResponse;
 import com.dabk.revenueassurance.domain.dto.OrderDetailResponse.AiExplainBlockDto;
 import com.dabk.revenueassurance.domain.dto.OrderDetailResponse.EvidenceLayerRowDto;
 import com.dabk.revenueassurance.domain.enums.RootCauseCode;
+import com.dabk.revenueassurance.domain.exception.ResourceNotFoundException;
+import com.dabk.revenueassurance.domain.exception.TenantForbiddenException;
 import com.dabk.revenueassurance.domain.model.ArSubledgerRecord;
 import com.dabk.revenueassurance.domain.model.CodShipmentRecord;
 import com.dabk.revenueassurance.domain.model.ContractRecord;
@@ -44,12 +46,13 @@ public class OrderEvidenceService {
         Snapshot snapshot = snapshotService.getSnapshot();
         ReconciliationCaseResult c = snapshot.casesByOrderId().get(orderId);
         if (c == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found: " + orderId);
+            throw new ResourceNotFoundException("Order not found: " + orderId);
         }
         if (!c.merchantId().equals(merchantId)) {
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "Order " + orderId + " does not belong to merchant " + merchantId);
+            throw new TenantForbiddenException(
+                    merchantId,
+                    merchantId,
+                    "403 Forbidden: Truy cập chéo bị chặn. Đơn " + orderId + " không thuộc merchant (" + merchantId + ").");
         }
 
         OrderRecord order = snapshot.ordersById().get(orderId);
@@ -68,7 +71,7 @@ public class OrderEvidenceService {
         List<EvidenceLayerRowDto> layers = buildEvidenceLayers(snapshot, c, order, evidenceRecords);
 
         AiExplainBlockDto explainAccountant = buildAccountantExplain(c, evidenceRecords);
-        AiExplainBlockDto explainOwner = buildOwnerExplain(c, evidenceRecords);
+        AiExplainBlockDto explainOwner = buildOwnerExplain(c, merchant, evidenceRecords);
         String draftText = buildDraftText(c, evidenceRecords);
         String approvalDesc = buildApprovalDescription(c);
 
@@ -85,6 +88,7 @@ public class OrderEvidenceService {
                 inTransit,
                 graceNote,
                 c.approvalRequiredLevels(),
+                c.affectsBooks(),
                 c.affectsBooks(),
                 contractInfo,
                 ownerTeamAndSla,
@@ -132,7 +136,9 @@ public class OrderEvidenceService {
         if (!c.shipmentIds().isEmpty()) {
             List<CodShipmentRecord> shipments = snapshot.codShipmentsByOrderId()
                     .getOrDefault(c.orderId(), List.of());
-            String codIds = String.join(", ", c.shipmentIds());
+            List<String> layer2Ids = new ArrayList<>(c.paymentIds());
+            layer2Ids.addAll(c.shipmentIds());
+            String codIds = String.join(", ", layer2Ids);
             String expDate = c.expectedPayoutDate() != null
                     ? "Hạn đối soát: " + evidenceSupport.formatDate(c.expectedPayoutDate())
                     : "Đối soát COD";
@@ -298,7 +304,11 @@ public class OrderEvidenceService {
         return new AiExplainBlockDto(cause, proposal);
     }
 
-    private AiExplainBlockDto buildOwnerExplain(ReconciliationCaseResult c, EvidenceRecordsDto ev) {
+    private AiExplainBlockDto buildOwnerExplain(
+            ReconciliationCaseResult c,
+            MerchantRecord merchant,
+            EvidenceRecordsDto ev) {
+        boolean isHousehold = merchant != null && "household".equalsIgnoreCase(merchant.businessType());
         String cause = switch (c.rootCauseCode()) {
             case DUPLICATE_CAPTURE -> "Khách hàng " + ev.buyerNameMasked()
                     + " bị trừ tiền nhiều lần cho đơn " + c.orderId()
@@ -317,7 +327,9 @@ public class OrderEvidenceService {
                     + evidenceSupport.formatDate(c.graceDeadline()) + ".";
             case NONE -> "Không cần thao tác.";
             default -> c.approvalRequiredLevels() == 2
-                    ? "Cần 2 người xác nhận (Chủ shop & Kế toán) trước khi lưu đề xuất."
+                    ? (isHousehold
+                            ? "Cần 2 người xác nhận (Chủ hộ & Đồng chủ hộ / Kế toán dịch vụ) trước khi lưu đề xuất."
+                            : "Cần 2 người xác nhận (Chủ shop & Kế toán) trước khi lưu đề xuất.")
                     : "Xác nhận tạo đề xuất xử lý (chỉ cần 1 người duyệt).";
         };
         return new AiExplainBlockDto(cause, proposal);
