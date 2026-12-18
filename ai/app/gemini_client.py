@@ -1,13 +1,15 @@
-"""Gemini API client (FAST / PRO) with fail-closed Zero-PII guard and Structured JSON."""
+"""Gemini API client (FAST / PRO) with fail-closed Zero-PII guard, bounded cache & deterministic fallback."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import re
 import sqlite3
 import sys
 import time
+from collections import OrderedDict
 from pathlib import Path
 from typing import Literal
 
@@ -22,11 +24,17 @@ if str(AI_DIR) not in sys.path:
 
 from app.pii_guard import assert_zero_pii, mask_pii  # noqa: E402
 from app.prompts import (  # noqa: E402
+    BRANCH1_ACCOUNTANT_INSTRUCTION,
+    BRANCH1_OWNER_INSTRUCTION,
     DEFAULT_TIMEOUT_MS,
+    FAST_TIMEOUT_MS,
+    FAST_TIMEOUT_SECONDS,
     MODEL_TIERS,
     REMEDIATION_SYSTEM_INSTRUCTION,
+    build_branch1_explain_prompt,
     build_diagnosis_prompt,
 )
+from app.schemas import ExplainRequest, ExplainResponse, LlmExplainOutput  # noqa: E402
 
 DEFAULT_SQLITE_PATH = (
     REPO_ROOT.parent
@@ -37,14 +45,305 @@ DEFAULT_SQLITE_PATH = (
     / "revenue_assurance.sqlite"
 )
 
+# Bounded LRU cache keyed by (merchantId, orderId, viewMode, rootCauseCode, openExposureVnd)
+MAX_EXPLAIN_CACHE_SIZE: int = 256
+_EXPLAIN_CACHE: OrderedDict[tuple[str, str, str, str, int], ExplainResponse] = OrderedDict()
+
+# Accounting code pattern forbidden in owner mode
+_RE_OWNER_FORBIDDEN_ACCOUNTS = re.compile(
+    r"(?:\b(?:TK|tài\s*khoản)\s*(?:111|112|131|138|511|521|642|3331|3387|3388)\b"
+    r"|\bNợ\s*/\s*Có\b"
+    r"|\b(?:Nợ|Có)\s*(?:TK\s*)?(?:111|112|131|138|511|521|642|3331|3387|3388)\b)",
+    re.IGNORECASE,
+)
+
+# Forbidden dispute/ticket phrasing for IN_TRANSIT proposals
+_RE_IN_TRANSIT_FORBIDDEN_ACTION = re.compile(
+    r"(?:gửi\s+khiếu\s+nại|tạo\s+ticket|khiếu\s+nại\s+ngay|đòi\s+tiền\s+ngay|yêu\s+cầu\s+hoàn\s+tiền)",
+    re.IGNORECASE,
+)
+
+
+def clear_explain_cache() -> None:
+    """Clear in-memory Branch 1 cache (useful for testing)."""
+    _EXPLAIN_CACHE.clear()
+
+
+def _cache_put(key: tuple[str, str, str, str, int], value: ExplainResponse) -> None:
+    if value.fallbackUsed:
+        # Never cache transient fallback responses
+        return
+    _EXPLAIN_CACHE[key] = value
+    _EXPLAIN_CACHE.move_to_end(key)
+    while len(_EXPLAIN_CACHE) > MAX_EXPLAIN_CACHE_SIZE:
+        _EXPLAIN_CACHE.popitem(last=False)
+
 
 def _resolve_sqlite_path() -> Path:
     env_path = os.getenv("SQLITE_DB_PATH") or os.getenv("SOURCE_DB_PATH")
     return Path(env_path).expanduser() if env_path else DEFAULT_SQLITE_PATH
 
 
+def _format_vnd(amount: int) -> str:
+    sign = "-" if amount < 0 else ""
+    return f"{sign}{abs(amount):,}".replace(",", ".") + "đ"
+
+
+def _format_date_vn(iso_date: str | None) -> str:
+    if not iso_date:
+        return "hạn quyết toán"
+    parts = iso_date.split("-")
+    if len(parts) == 3 and len(parts[0]) == 4:
+        return f"{parts[2]}/{parts[1]}/{parts[0]}"
+    return iso_date
+
+
+def _extract_canonical_evidence_refs(req: ExplainRequest) -> list[str]:
+    ev = req.evidenceRecords
+    refs: list[str] = [req.orderId]
+    if ev.orderId and ev.orderId != req.orderId:
+        refs.append(ev.orderId)
+    if ev.contractId:
+        refs.append(ev.contractId)
+    refs.extend(ev.paymentIds)
+    refs.extend(ev.settlementIds)
+    refs.extend(ev.bankStatementIds)
+    refs.extend(ev.shipmentIds)
+    refs.extend(ev.refundIds)
+    refs.extend(ev.glJournalIds)
+    refs.extend(ev.ticketIds)
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for item in refs:
+        if item and item not in seen:
+            seen.add(item)
+            ordered.append(item)
+    return ordered
+
+
+def build_deterministic_explain_fallback(req: ExplainRequest, latency_ms: float = 0.0) -> ExplainResponse:
+    """Deterministic Zero-Arithmetic & Zero-PII fallback when Gemini times out, errors, or violates guardrails."""
+    safe_req = ExplainRequest.model_validate(mask_pii(req.model_dump()))
+    refs = _extract_canonical_evidence_refs(safe_req)
+    refs_str = ", ".join(refs)
+    exposure_str = _format_vnd(safe_req.openExposureVnd)
+    is_owner = safe_req.viewMode == "owner"
+
+    if safe_req.isInTransit or safe_req.rootCauseCode == "IN_TRANSIT":
+        deadline_vn = _format_date_vn(safe_req.graceDeadline or safe_req.expectedPayoutDate)
+        cause_vi = (
+            f"Đơn {safe_req.orderId} ({refs_str}) đang trong hạn chờ đối tác quyết toán tiền thu hộ COD, chưa phát sinh thất thoát (0đ)."
+            if is_owner
+            else f"Đơn {safe_req.orderId} thuộc nhóm IN_TRANSIT (chứng từ {refs_str}); tại mốc đối soát còn trong hạn quyết toán đến hết {deadline_vn} (+1 ngày làm việc ân hạn), openExposureVnd = 0đ."
+        )
+        proposal_vi = (
+            f"Không hành động / Chưa cần khiếu nại — chờ đến hết ngày {deadline_vn} (+1 ngày ân hạn)."
+        )
+        draft_text = (
+            f"[KHÓA — IN_TRANSIT] Chưa đến hạn khiếu nại cho đơn {safe_req.orderId}. "
+            f"Chỉ theo dõi đến hết ngày {deadline_vn} (+1 ngày ân hạn)."
+        )
+        proposal_status: Literal["PROPOSED", "NO_ACTION"] = "NO_ACTION"
+    elif safe_req.openExposureVnd < 0:
+        gross_str = _format_vnd(safe_req.customerPayableVnd or abs(safe_req.openExposureVnd))
+        net_abs_str = _format_vnd(abs(safe_req.openExposureVnd))
+        cause_vi = (
+            f"Ưu tiên số 1 (Tiền khách hàng): Đơn {safe_req.orderId} ({refs_str}) bị thu trùng, shop đang giữ thừa {net_abs_str} tiền net (từ giao dịch gốc {gross_str}) của khách [BUYER_NAME_MASKED]."
+            if is_owner
+            else f"Ưu tiên số 1 (P1 Customer-Money-First): Đơn {safe_req.orderId} phát sinh {safe_req.rootCauseCode} với openExposureVnd = {exposure_str} (tiền net nhận thừa so với giao dịch gốc {gross_str}) qua chứng từ {refs_str}."
+        )
+        proposal_vi = (
+            f"Đề xuất chờ duyệt ({safe_req.approvalRequiredLevels} cấp): Xác nhận hồ sơ hoàn/void giao dịch trùng {gross_str} (tiền net {net_abs_str}) cho khách trong 24 giờ (Propose-Only)."
+            if is_owner
+            else f"Đề xuất chờ duyệt ({safe_req.approvalRequiredLevels} cấp Maker-Checker): Ghi nhận tạm giữ TK 3387 số tiền {net_abs_str} và trình duyệt hoàn/void giao dịch trùng trong 24 giờ (Propose-Only)."
+        )
+        draft_text = (
+            f"[DRAFT - CHỜ DUYỆT] Đề nghị hoàn/void giao dịch trùng cho đơn {safe_req.orderId} "
+            f"(Chứng từ: {refs_str}). Khách: [BUYER_NAME_MASKED] • Số tiền net nhận thừa: {net_abs_str} (giao dịch gốc {gross_str}) • STK: [ACCOUNT_MASKED]."
+        )
+        proposal_status = "PROPOSED"
+    elif safe_req.openExposureVnd == 0 and safe_req.isException:
+        cause_vi = (
+            f"Đơn {safe_req.orderId} ({refs_str}) không bị mất tiền (0đ), cổng thanh toán đã chuyển đủ tiền theo biểu phí mới — chỉ lệch ghi nhận sổ nội bộ."
+            if is_owner
+            else f"Đơn {safe_req.orderId} phát sinh {safe_req.rootCauseCode} (openExposureVnd = 0đ, isException = true, chứng từ {refs_str}): cổng thanh toán đã trả đủ theo biểu phí hiệu lực, chỉ lệch hạch toán chi phí trên sổ."
+        )
+        proposal_vi = (
+            f"Đề xuất chờ duyệt ({safe_req.approvalRequiredLevels} cấp): Không khiếu nại cổng thanh toán, chỉ xác nhận cập nhật lại sổ theo dõi (Propose-Only)."
+            if is_owner
+            else f"Đề xuất chờ duyệt ({safe_req.approvalRequiredLevels} cấp Maker-Checker, changesBooks = true): Không khiếu nại cổng; lập bút toán điều chỉnh sổ (Nợ 642 / Có 131) theo chứng từ {refs_str} (Propose-Only)."
+        )
+        draft_text = (
+            f"[DRAFT - CHỜ DUYỆT] Đề xuất điều chỉnh sổ nội bộ cho đơn {safe_req.orderId} "
+            f"(Chứng từ: {refs_str}, không khiếu nại cổng thanh toán)."
+        )
+        proposal_status = "PROPOSED"
+    else:
+        deadline_vn = _format_date_vn(safe_req.graceDeadline or safe_req.expectedPayoutDate)
+        cause_vi = (
+            f"Đơn {safe_req.orderId} ({refs_str}) đã quá hạn đối soát kể từ {deadline_vn} với số tiền còn thiếu {exposure_str}."
+            if is_owner
+            else f"Đơn {safe_req.orderId} phát sinh {safe_req.rootCauseCode} (chứng từ {refs_str}), quá hạn kể từ {deadline_vn} với openExposureVnd = {exposure_str}."
+        )
+        proposal_vi = (
+            f"Đề xuất chờ duyệt ({safe_req.approvalRequiredLevels} cấp): Gửi hồ sơ nhắc đối tác đối soát và thanh toán {exposure_str} (Propose-Only)."
+            if is_owner
+            else f"Đề xuất chờ duyệt ({safe_req.approvalRequiredLevels} cấp): Theo dõi công nợ phải thu (TK 131/138) và gửi hồ sơ yêu cầu đối tác thanh toán {exposure_str} (Propose-Only)."
+        )
+        draft_text = (
+            f"[DRAFT - CHỜ DUYỆT] Đề nghị đối soát và thanh toán khoản quá hạn {exposure_str} kể từ {deadline_vn} cho đơn {safe_req.orderId} "
+            f"(Chứng từ: {refs_str}). Khách: [BUYER_NAME_MASKED] • STK nhận: [ACCOUNT_MASKED]."
+        )
+        proposal_status = "PROPOSED"
+
+    response = ExplainResponse(
+        orderId=safe_req.orderId,
+        merchantId=safe_req.merchantId,
+        viewMode=safe_req.viewMode,
+        rootCauseCode=safe_req.rootCauseCode,
+        priorityTier=safe_req.priorityTier,
+        openExposureVnd=safe_req.openExposureVnd,
+        expectedPayoutDate=safe_req.expectedPayoutDate,
+        graceDeadline=safe_req.graceDeadline,
+        isInTransit=safe_req.isInTransit,
+        approvalRequiredLevels=safe_req.approvalRequiredLevels,
+        changesBooks=safe_req.changesBooks,
+        proposalStatus=proposal_status,
+        causeVi=cause_vi,
+        proposalVi=proposal_vi,
+        draftText=draft_text,
+        evidenceRefs=refs,
+        modelUsed="deterministic-fallback",
+        cached=False,
+        fallbackUsed=True,
+        latencyMs=latency_ms,
+    )
+    assert_zero_pii(response.model_dump())
+    return response
+
+
+def explain_order(req: ExplainRequest, use_cache: bool = True) -> ExplainResponse:
+    """Branch 1 (FAST): Zero-PII, Zero-Arithmetic explanation + 1-click Propose-Only draft."""
+    cache_key = (req.merchantId, req.orderId, req.viewMode, req.rootCauseCode, req.openExposureVnd)
+    if use_cache and cache_key in _EXPLAIN_CACHE:
+        _EXPLAIN_CACHE.move_to_end(cache_key)
+        hit = _EXPLAIN_CACHE[cache_key]
+        return hit.model_copy(update={"cached": True, "latencyMs": 0.1})
+
+    # Fail-closed Zero-PII check before leaving process
+    raw_dict = req.model_dump()
+    safe_dict = mask_pii(raw_dict)
+    assert_zero_pii(safe_dict)
+    safe_req = ExplainRequest.model_validate(safe_dict)
+
+    load_dotenv(REPO_ROOT / ".env")
+    load_dotenv(AI_DIR / ".env")
+    api_key = os.getenv("GEMINI_API_KEY")
+
+    canonical_refs = _extract_canonical_evidence_refs(safe_req)
+    is_in_transit = safe_req.isInTransit or safe_req.rootCauseCode == "IN_TRANSIT"
+    proposal_status: Literal["PROPOSED", "NO_ACTION"] = "NO_ACTION" if is_in_transit else "PROPOSED"
+
+    if not api_key or api_key == "your_gemini_api_key_here":
+        return build_deterministic_explain_fallback(safe_req, latency_ms=0.5)
+
+    model_name = MODEL_TIERS["FAST"]
+    system_instruction = (
+        BRANCH1_OWNER_INSTRUCTION if safe_req.viewMode == "owner" else BRANCH1_ACCOUNTANT_INSTRUCTION
+    )
+    prompt = build_branch1_explain_prompt(
+        json.dumps(safe_dict, ensure_ascii=False),
+        view_mode=safe_req.viewMode,
+    )
+
+    t0 = time.perf_counter()
+    try:
+        # Disable SDK auto-retry (attempts=1) & enforce strict 15s timeout for FAST tier
+        client = genai.Client(
+            api_key=api_key,
+            http_options={
+                "timeout": FAST_TIMEOUT_MS,
+                "retry_options": {"attempts": 1},
+            },
+        )
+        interaction = client.interactions.create(
+            model=model_name,
+            system_instruction=system_instruction,
+            input=prompt,
+            response_format={
+                "type": "text",
+                "mime_type": "application/json",
+                "schema": LlmExplainOutput.model_json_schema(),
+            },
+            store=False,
+            timeout=FAST_TIMEOUT_SECONDS,
+        )
+        elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
+        parsed = LlmExplainOutput.model_validate_json(interaction.output_text)
+
+        # Post-validation 1: Zero-PII on LLM output
+        assert_zero_pii(parsed.model_dump())
+
+        # Post-validation 2: Owner mode must not leak accounting codes
+        if safe_req.viewMode == "owner":
+            combined = f"{parsed.cause_vi} {parsed.proposal_vi} {parsed.draft_text}"
+            if _RE_OWNER_FORBIDDEN_ACCOUNTS.search(combined):
+                raise ValueError("Owner mode output leaked accounting account code")
+
+        # Post-validation 3: Lock IN_TRANSIT draft & verify proposalVi does not suggest disputing
+        proposal_vi = parsed.proposal_vi
+        draft_text = parsed.draft_text
+        if is_in_transit:
+            if _RE_IN_TRANSIT_FORBIDDEN_ACTION.search(proposal_vi):
+                raise ValueError("IN_TRANSIT proposalVi suggested prohibited dispute/ticket action")
+            deadline_vn = _format_date_vn(safe_req.graceDeadline or safe_req.expectedPayoutDate)
+            draft_text = (
+                f"[KHÓA — IN_TRANSIT] Chưa đến hạn khiếu nại cho đơn {safe_req.orderId}. "
+                f"Chỉ theo dõi đến hết ngày {deadline_vn} (+1 ngày ân hạn)."
+            )
+
+        # Ground evidence_refs strictly to canonical Engine evidenceRecords, always keeping orderId first
+        filtered_refs = [r for r in parsed.evidence_refs if r in canonical_refs and r != safe_req.orderId]
+        grounded_refs = [safe_req.orderId, *dict.fromkeys(filtered_refs)]
+        if len(grounded_refs) == 1:
+            grounded_refs = canonical_refs
+
+        response = ExplainResponse(
+            orderId=safe_req.orderId,
+            merchantId=safe_req.merchantId,
+            viewMode=safe_req.viewMode,
+            rootCauseCode=safe_req.rootCauseCode,
+            priorityTier=safe_req.priorityTier,
+            openExposureVnd=safe_req.openExposureVnd,
+            expectedPayoutDate=safe_req.expectedPayoutDate,
+            graceDeadline=safe_req.graceDeadline,
+            isInTransit=is_in_transit,
+            approvalRequiredLevels=safe_req.approvalRequiredLevels,
+            changesBooks=safe_req.changesBooks,
+            proposalStatus=proposal_status,
+            causeVi=parsed.cause_vi,
+            proposalVi=proposal_vi,
+            draftText=draft_text,
+            evidenceRefs=grounded_refs,
+            modelUsed=model_name,
+            cached=False,
+            fallbackUsed=False,
+            latencyMs=elapsed_ms,
+        )
+    except Exception:
+        elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
+        response = build_deterministic_explain_fallback(safe_req, latency_ms=elapsed_ms)
+
+    if use_cache:
+        _cache_put(cache_key, response)
+    return response
+
+
+# --- MS1-02 Spike compatibility helpers ---
+
+
 class RemediationDiagnosis(BaseModel):
-    """Structured JSON output schema for revenue assurance diagnosis."""
+    """Structured JSON output schema for MS1-02 spike compatibility."""
 
     order_id: str = Field(description="Mã đơn hàng được phân tích.")
     root_cause_code: str = Field(description="Mã nguyên nhân gốc từ Engine.")
@@ -69,7 +368,7 @@ def load_sample_case(order_id: str = "ORD-00373") -> dict:
             "merchant_id": "MCH-011",
             "customer_name": "Khách Hàng Mẫu",
             "customer_phone_masked": "090***000",
-            "gmv_vnd": 999000,
+            "gmv_vnd": 931000,
             "root_cause_code": "DUPLICATE_CAPTURE",
             "open_exposure_vnd": -922807,
             "is_exception": 1,
@@ -136,7 +435,10 @@ def diagnose_case(raw_payload: dict, tier: str = "FAST") -> tuple[RemediationDia
     safe_payload = mask_pii(raw_payload)
     assert_zero_pii(safe_payload)
 
-    client = genai.Client(api_key=api_key, http_options={"timeout": DEFAULT_TIMEOUT_MS})
+    client = genai.Client(
+        api_key=api_key,
+        http_options={"timeout": DEFAULT_TIMEOUT_MS, "retry_options": {"attempts": 1}},
+    )
     prompt = build_diagnosis_prompt(json.dumps(safe_payload, ensure_ascii=False))
 
     t0 = time.perf_counter()
@@ -195,4 +497,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

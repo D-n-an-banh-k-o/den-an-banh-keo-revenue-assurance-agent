@@ -119,34 +119,46 @@ NON_PERSON_PHRASES: frozenset[str] = frozenset(
         "GOP VON",
     }
 )
+# Field-level PII mapping (normalized lowercase key without underscores -> replacement token)
 EXACT_KEY_TOKEN_MAP: dict[str, str] = {
-    "customer_name": TOKEN_BUYER_NAME,
-    "payer_name": TOKEN_BUYER_NAME,
-    "recipient_name": TOKEN_BUYER_NAME,
-    "buyer_name": TOKEN_BUYER_NAME,
-    "legal_name": TOKEN_MERCHANT_NAME,
-    "trade_name": TOKEN_MERCHANT_NAME,
-    "bank_account_name": TOKEN_MERCHANT_NAME,
-    "account_name": TOKEN_MERCHANT_NAME,
-    "customer_phone": TOKEN_PHONE,
-    "customer_phone_masked": TOKEN_PHONE,
+    "customername": TOKEN_BUYER_NAME,
+    "payername": TOKEN_BUYER_NAME,
+    "recipientname": TOKEN_BUYER_NAME,
+    "buyername": TOKEN_BUYER_NAME,
+    "buyernamemasked": TOKEN_BUYER_NAME,
+    "legalname": TOKEN_MERCHANT_NAME,
+    "tradename": TOKEN_MERCHANT_NAME,
+    "bankaccountname": TOKEN_MERCHANT_NAME,
+    "accountname": TOKEN_MERCHANT_NAME,
+    "customerphone": TOKEN_PHONE,
+    "customerphonemasked": TOKEN_PHONE,
+    "buyerphonemasked": TOKEN_PHONE,
     "phone": TOKEN_PHONE,
-    "phone_number": TOKEN_PHONE,
+    "phonenumber": TOKEN_PHONE,
     "mobile": TOKEN_PHONE,
     "address": TOKEN_ADDRESS,
-    "ship_address": TOKEN_ADDRESS,
-    "ship_city": TOKEN_ADDRESS,
+    "shipaddress": TOKEN_ADDRESS,
+    "shipaddressmasked": TOKEN_ADDRESS,
+    "deliveryaddress": TOKEN_ADDRESS,
+    "shipcity": TOKEN_ADDRESS,
     "district": TOKEN_ADDRESS,
     "email": TOKEN_EMAIL,
-    "contact_email": TOKEN_EMAIL,
-    "account_no": TOKEN_ACCOUNT,
-    "bank_account_no": TOKEN_ACCOUNT,
-    "card_no": TOKEN_ACCOUNT,
+    "customeremail": TOKEN_EMAIL,
+    "contactemail": TOKEN_EMAIL,
+    "accountno": TOKEN_ACCOUNT,
+    "accountmasked": TOKEN_ACCOUNT,
+    "bankaccountno": TOKEN_ACCOUNT,
+    "payeraccountno": TOKEN_ACCOUNT,
+    "cardno": TOKEN_ACCOUNT,
     "mst": TOKEN_TAX_ID,
-    "tax_id": TOKEN_TAX_ID,
+    "taxid": TOKEN_TAX_ID,
     "cccd": TOKEN_TAX_ID,
     "cmnd": TOKEN_TAX_ID,
 }
+
+
+def _normalize_key(key: str) -> str:
+    return key.lower().replace("_", "")
 
 # Compiled regex patterns for free-text PII detection & masking
 RE_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
@@ -231,19 +243,19 @@ def _mask_value(value: Any, key: str | None = None) -> Any:
     if value is None or isinstance(value, (bool, int, float)):
         # Numeric account/tax fields stored as ints should still be masked
         if isinstance(value, int) and not isinstance(value, bool) and key:
-            low_key = key.lower()
-            if low_key in EXACT_KEY_TOKEN_MAP:
-                return EXACT_KEY_TOKEN_MAP[low_key]
+            norm_key = _normalize_key(key)
+            if norm_key in EXACT_KEY_TOKEN_MAP:
+                return EXACT_KEY_TOKEN_MAP[norm_key]
         return value
 
     if isinstance(value, str):
         if not value.strip():
             return value
         if key is not None:
-            low_key = key.lower()
-            if low_key in EXACT_KEY_TOKEN_MAP:
-                return EXACT_KEY_TOKEN_MAP[low_key]
-            if low_key == "counterparty":
+            norm_key = _normalize_key(key)
+            if norm_key in EXACT_KEY_TOKEN_MAP:
+                return EXACT_KEY_TOKEN_MAP[norm_key]
+            if norm_key == "counterparty":
                 if _is_known_entity(value):
                     return value
                 if _looks_like_person_name(value):
@@ -283,11 +295,13 @@ def find_pii_leaks(payload: Any, path: str = "$") -> list[str]:
             leaks.append(f"{path}: account_number_detected")
         if RE_CCCD_LABELED.search(payload):
             leaks.append(f"{path}: tax_or_id_detected")
+        if RE_ADDRESS_LINE.search(payload):
+            leaks.append(f"{path}: address_detected")
         for m in RE_PERSONAL_CK.finditer(payload):
             if _mask_personal_ck(m) != m.group(0):
                 leaks.append(f"{path}: personal_ck_name_detected")
         # Check if an exact PII key still has an unmasked non-empty value
-        last_key = path.rsplit(".", 1)[-1].split("[")[0].lower()
+        last_key = _normalize_key(path.rsplit(".", 1)[-1].split("[")[0])
         if last_key in EXACT_KEY_TOKEN_MAP and payload.strip() and not payload.strip().endswith("_MASKED]"):
             leaks.append(f"{path}: unmasked_pii_field({last_key})")
         if last_key == "counterparty" and _looks_like_person_name(payload):
