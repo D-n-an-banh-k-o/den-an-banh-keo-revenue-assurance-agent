@@ -155,7 +155,7 @@ def build_deterministic_explain_fallback(req: ExplainRequest, latency_ms: float 
         proposal_vi = (
             f"Đề xuất chờ duyệt ({safe_req.approvalRequiredLevels} cấp): Xác nhận hồ sơ hoàn/void giao dịch trùng {gross_str} (tiền net {net_abs_str}) cho khách trong 24 giờ (Propose-Only)."
             if is_owner
-            else f"Đề xuất chờ duyệt ({safe_req.approvalRequiredLevels} cấp Maker-Checker): Ghi nhận tạm giữ TK 3387 số tiền {net_abs_str} và trình duyệt hoàn/void giao dịch trùng trong 24 giờ (Propose-Only)."
+            else f"Đề xuất chờ duyệt ({safe_req.approvalRequiredLevels} cấp Maker-Checker): Ghi nhận tạm giữ TK 3388 (Phải trả khác) số tiền {net_abs_str} và trình duyệt hoàn/void giao dịch trùng (tổng hoàn khách {gross_str}) trong 24 giờ (Propose-Only)."
         )
         draft_text = (
             f"[DRAFT - CHỜ DUYỆT] Đề nghị hoàn/void giao dịch trùng cho đơn {safe_req.orderId} "

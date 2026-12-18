@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 
+from app.advisory_service import advise_channels
 from app.gemini_client import explain_order
 from app.prompts import MODEL_TIERS
-from app.schemas import ExplainRequest, ExplainResponse
+from app.schemas import (
+    ChannelAdviceRequest,
+    ChannelAdviceResponse,
+    ExplainRequest,
+    ExplainResponse,
+)
 
 app = FastAPI(
     title="AI Merchant Revenue Assurance Service",
@@ -33,4 +39,23 @@ def internal_explain(req: ExplainRequest) -> ExplainResponse:
         return explain_order(req, use_cache=True)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/internal/channel-advice", response_model=ChannelAdviceResponse)
+def internal_channel_advice(
+    req: ChannelAdviceRequest,
+    x_active_merchant_id: str | None = Header(default=None, alias="X-Active-Merchant-Id"),
+) -> ChannelAdviceResponse:
+    """Branch 2 (PRO): Channel Advisory + VPBank Alternative §6.3 + 5 Guardrails."""
+    effective_req = req
+    if x_active_merchant_id and not req.activeMerchantId:
+        effective_req = req.model_copy(update={"activeMerchantId": x_active_merchant_id})
+    try:
+        result = advise_channels(effective_req, use_cache=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if result.guardrailBlocked and result.guardrailCode == "TENANT_ISOLATION" and x_active_merchant_id:
+        raise HTTPException(status_code=403, detail=result.guardrailMessageVi or "403 Forbidden: Tenant Isolation")
+    return result
 
