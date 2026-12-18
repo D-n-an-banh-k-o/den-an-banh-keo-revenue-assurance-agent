@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class EvidenceRecordsInput(BaseModel):
-    """Mirrors com.dabk.revenueassurance.domain.dto.EvidenceRecordsDto."""
+    """Mirrors com.dabk.revenueassurance.domain.dto.EvidenceRecordsDto (null-safe for Java JSON)."""
 
     orderId: str
     merchantId: str
@@ -31,9 +31,36 @@ class EvidenceRecordsInput(BaseModel):
     accountMasked: str = "[ACCOUNT_MASKED]"
     maskedEvidenceSummary: str = ""
 
+    @field_validator(
+        "channelOrderRef",
+        "providerCode",
+        "methodCode",
+        "contractId",
+        "arOrderId",
+        "maskedEvidenceSummary",
+        mode="before",
+    )
+    @classmethod
+    def _none_to_empty_str(cls, v: Any) -> str:
+        return "" if v is None else str(v)
+
+    @field_validator(
+        "paymentIds",
+        "settlementIds",
+        "bankStatementIds",
+        "shipmentIds",
+        "refundIds",
+        "glJournalIds",
+        "ticketIds",
+        mode="before",
+    )
+    @classmethod
+    def _none_to_empty_list(cls, v: Any) -> list[str]:
+        return [] if v is None else list(v)
+
 
 class ExplainRequest(BaseModel):
-    """Input sent from Spring Boot (:8080) to POST /internal/explain."""
+    """Input sent from Spring Boot (:8080) to POST /internal/explain (null-safe for Java JSON)."""
 
     orderId: str
     merchantId: str
@@ -58,6 +85,17 @@ class ExplainRequest(BaseModel):
     ownerTeamAndSla: str = ""
     evidenceRecords: EvidenceRecordsInput
 
+    @field_validator(
+        "merchantName",
+        "rootCauseLabelVi",
+        "contractInfo",
+        "ownerTeamAndSla",
+        mode="before",
+    )
+    @classmethod
+    def _none_to_empty_str(cls, v: Any) -> str:
+        return "" if v is None else str(v)
+
 
 class LlmExplainOutput(BaseModel):
     """Strict Structured JSON returned by Gemini FAST for Branch 1."""
@@ -69,7 +107,7 @@ class LlmExplainOutput(BaseModel):
         description="Đề xuất hành động ở trạng thái chờ duyệt (Propose-Only) hoặc khẳng định chưa cần hành động với đơn IN_TRANSIT."
     )
     draft_text: str = Field(
-        description="Bản nháp email/ticket khiếu nại, hoàn tiền hoặc điều chỉnh sổ ở trạng thái [DRAFT - CHỜ DUYỆT] kèm mã chứng từ gốc và token Zero-PII."
+        description="Bản nháp email/ticket khiếu nại, hoàn tiền hoặc điều chỉnh sổ ở trạng thái [DRAFT - CHỜ DUYỆT] kèm mã chứng từ gốc."
     )
     evidence_refs: list[str] = Field(
         description="Danh sách mã chứng từ gốc trích trực tiếp từ evidenceRecords."
@@ -99,4 +137,3 @@ class ExplainResponse(BaseModel):
     cached: bool
     fallbackUsed: bool
     latencyMs: float
-

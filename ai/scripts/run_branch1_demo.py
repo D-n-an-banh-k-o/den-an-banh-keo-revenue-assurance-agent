@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from pathlib import Path
 
 AI_DIR = Path(__file__).resolve().parent.parent
@@ -63,7 +64,7 @@ def build_demo_requests() -> list[ExplainRequest]:
             merchantId="MCH-018",
             merchantName="Organic Góc Bếp",
             rootCauseCode="COD_NOT_REMITTED",
-            rootCauseLabelVi="COD quá hạn chưa đối soát (J&T, bẫy lễ 02/09)",
+            rootCauseLabelVi="COD quá hạn chưa đối soát (J&T, quá hạn 78 ngày kể từ 10/09/2026 sau trừ lễ 02/09/2026)",
             priorityTier="P2",
             openExposureVnd=418460,
             gmvVnd=450000,
@@ -97,7 +98,7 @@ def build_demo_requests() -> list[ExplainRequest]:
             merchantId="MCH-018",
             merchantName="Organic Góc Bếp",
             rootCauseCode="IN_TRANSIT",
-            rootCauseLabelVi="Đang về trong hạn (GHTK, đặt T7 >17h)",
+            rootCauseLabelVi="Đang trong hạn chờ GHTK quyết toán tiền thu hộ COD (đặt Thứ 7 sau 17h cutoff)",
             priorityTier="P4",
             openExposureVnd=0,
             gmvVnd=120990,
@@ -145,8 +146,8 @@ def build_demo_requests() -> list[ExplainRequest]:
             isException=True,
             approvalRequiredLevels=2,
             changesBooks=True,
-            contractInfo="CTR-0014 (MoMo đổi phí 110 bps → 150 bps từ 15/10/2026; TKT-000049 claim = 0đ)",
-            ownerTeamAndSla="accounting • Không khiếu nại MoMo, chỉ chỉnh sổ lệch 552đ",
+            contractInfo="CTR-0014 (MoMo đổi phí 110 bps → 150 bps từ 15/10/2026; chênh lệch phí trên sổ 552đ; TKT-000049 claim = 0đ)",
+            ownerTeamAndSla="accounting • Không khiếu nại MoMo, chỉ điều chỉnh sổ 552đ (Nợ 642 / Có 131)",
             evidenceRecords=EvidenceRecordsInput(
                 orderId="ORD-01386",
                 merchantId="MCH-002",
@@ -177,10 +178,16 @@ def main() -> None:
     requests = build_demo_requests()
     rows: list[tuple[ExplainRequest, dict, dict]] = []
 
-    for req in requests:
+    for idx, req in enumerate(requests):
+        if idx > 0:
+            time.sleep(3.5)
         masked_input = mask_pii(req.model_dump())
         assert_zero_pii(masked_input)
         resp = explain_order(req, use_cache=True)
+        # In the offline demo report runner, wait & retry once if free-tier RPM triggered fallback
+        if resp.fallbackUsed:
+            time.sleep(8.0)
+            resp = explain_order(req, use_cache=True)
         assert_zero_pii(resp.model_dump())
         print(
             f"[LIVE] {req.orderId} ({req.viewMode:10s}) -> {resp.modelUsed} "
