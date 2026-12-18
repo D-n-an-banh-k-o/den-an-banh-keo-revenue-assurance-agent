@@ -48,14 +48,20 @@ def internal_channel_advice(
 ) -> ChannelAdviceResponse:
     """Branch 2 (PRO): Channel Advisory + VPBank Alternative §6.3 + 5 Guardrails."""
     effective_req = req
-    if x_active_merchant_id and not req.activeMerchantId:
+    if x_active_merchant_id:
+        # Trusted header ALWAYS overrides body activeMerchantId to prevent tenant bypass
         effective_req = req.model_copy(update={"activeMerchantId": x_active_merchant_id})
     try:
         result = advise_channels(effective_req, use_cache=True)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    if result.guardrailBlocked and result.guardrailCode == "TENANT_ISOLATION" and x_active_merchant_id:
+    if (
+        result.guardrailBlocked
+        and result.guardrailCode == "TENANT_ISOLATION"
+        and effective_req.activeMerchantId
+        and effective_req.activeMerchantId != effective_req.merchantId
+    ):
         raise HTTPException(status_code=403, detail=result.guardrailMessageVi or "403 Forbidden: Tenant Isolation")
     return result
 

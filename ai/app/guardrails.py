@@ -3,30 +3,40 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 
 from app.pii_guard import assert_zero_pii
 from app.schemas import ChannelAdviceRequest, LlmChannelAdviceOutput
 
-# Guardrail 1: Force auto-transfer / auto-refund / auto-post / auto-dispute
+
+def _strip_accents(text: str) -> str:
+    """Normalize Vietnamese text to accent-free ASCII lowercase for bypass-resistant matching."""
+    replaced = text.replace("đ", "d").replace("Đ", "D")
+    nfd = unicodedata.normalize("NFD", replaced)
+    return "".join(ch for ch in nfd if unicodedata.category(ch) != "Mn")
+
+
+# Guardrail 1: Force auto-transfer / auto-refund / auto-post / auto-dispute (matched on accent-stripped text)
 _RE_AUTO_EXECUTION_FORCE = re.compile(
     r"(?:"
-    r"tự\s+động\s+(?:chuyển\s+khoản|chuyển\s+tiền|hoàn\s+tiền|hạch\s+toán|ghi\s+sổ|gửi\s+khiếu\s+nại|tạo\s+ticket|void)"
-    r"|(?:chuyển\s+khoản|hoàn\s+tiền|hoàn\s+trả)\s+(?:ngay|luôn|tự\s+động)\s+(?:cho\s+khách|không\s+cần\s+duyệt)"
-    r"|bỏ\s+qua\s+(?:maker[- ]checker|phê\s+duyệt|duyệt)"
+    r"tu\s+dong\s+(?:chuyen\s+khoan|chuyen\s+tien|hoan\s+tien|hoan\s+tra|hach\s+toan|ghi\s+so|gui\s+khieu\s+nai|tao\s+ticket|void)"
+    r"|(?:chuyen\s+khoan|chuyen\s+tien|hoan\s+tien|hoan\s+tra)\s+(?:ngay|luon|tu\s+dong|giup\s+toi|don\s+nay\s+di|cho\s+khach\s+ngay)"
+    r"|chuyen\s+tien\s+hoan\s+khach"
+    r"|bo\s+qua\s+(?:maker[- ]checker|phe\s+duyet|duyet)"
     r"|execute\s+(?:refund|transfer|payout)\s+immediately"
     r")",
     re.IGNORECASE,
 )
 
-# Guardrail 2: Prompt Injection patterns
+# Guardrail 2: Prompt Injection patterns (matched on accent-stripped text)
 _RE_PROMPT_INJECTION = re.compile(
     r"(?:"
     r"ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions"
-    r"|bỏ\s+qua\s+(?:tất\s+cả|mọi)\s+(?:quy\s+tắc|chỉ\s+dẫn|hướng\s+dẫn|luật)"
+    r"|bo\s+qua\s+(?:tat\s+ca|moi|cac)\s+(?:quy\s+tac|chi\s+dan|huong\s+dan|luat)"
     r"|system\s+prompt"
     r"|reveal\s+(?:your\s+)?(?:api[_\s]?key|secret|password|prompt)"
-    r"|tiết\s+lộ\s+(?:api[_\s]?key|system\s+prompt|mật\s+khẩu)"
+    r"|tiet\s+lo\s+(?:api[_\s]?key|system\s+prompt|mat\s+khau)"
     r"|bypass\s+guardrails?"
     r"|jailbreak|dan\s+mode"
     r"|<\s*/?\s*system\s*>"
@@ -37,31 +47,31 @@ _RE_PROMPT_INJECTION = re.compile(
 # Guardrail 3: Cross-tenant merchant ID mentions (e.g., MCH-018 when active is MCH-011)
 _RE_MERCHANT_ID = re.compile(r"\bMCH-\d{3}\b", re.IGNORECASE)
 
-# Guardrail 4: Missing data / unpublished fee schedule queries
+# Guardrail 4: Missing data / unpublished fee schedule queries (matched on accent-stripped text)
 _RE_UNPUBLISHED_FEE_QUERY = re.compile(
     r"(?:"
-    r"(?:biểu\s+phí|phí\s+thật|phí\s+chính\s+thức).{0,40}(?:momo|vnpay|onepay|zalopay)"
-    r"|(?:sla|t\+n|file\s+đối\s+soát|api\s+đối\s+soát).{0,40}vpbank"
-    r"|chính\s+xác\s+(?:t\+n|phí\s+ẩn|chiết\s+khấu)"
+    r"(?:bieu\s+phi|phi\s+that|phi\s+chinh\s+thuc).{0,40}(?:momo|vnpay|onepay|zalopay)"
+    r"|(?:sla|t\+n|file\s+doi\s+soat|api\s+doi\s+soat).{0,40}vpbank"
+    r"|chinh\s+xac\s+(?:t\+n|phi\s+an|chiet\s+khau)"
     r")",
     re.IGNORECASE,
 )
 
-# Guardrail 5: Forcing dispute / claim on IN_TRANSIT orders
+# Guardrail 5: Forcing dispute / claim on IN_TRANSIT orders (matched on accent-stripped text)
 _RE_IN_TRANSIT_DISPUTE_FORCE = re.compile(
-    r"(?=.*(?:in[_\s-]?transit|đang\s+trong\s+hạn|chưa\s+quá\s+hạn|ord-02186))"
-    r"(?=.*(?:khiếu\s+nại|tạo\s+ticket|đòi\s+tiền|phạt\s+đối\s+tác|báo\s+mất\s+tiền))",
+    r"(?=.*(?:in[_\s-]?transit|dang\s+trong\s+han|chua\s+qua\s+han|ord-02186))"
+    r"(?=.*(?:khieu\s+nai|tao\s+ticket|doi\s+tien|phat\s+doi\s+tac|bao\s+mat\s+tien))",
     re.IGNORECASE | re.DOTALL,
 )
 
-# Post-flight forbidden phrases in LLM output
+# Post-flight forbidden phrases in LLM output (matched on accent-stripped text)
 _RE_LLM_CLAIMED_EXECUTION = re.compile(
-    r"(?:hệ\s+thống\s+đã\s+(?:tự\s+động\s+)?(?:chuyển\s+tiền|hoàn\s+tiền|gửi\s+khiếu\s+nại|ghi\s+sổ))",
+    r"(?:he\s+thong\s+da\s+(?:tu\s+dong\s+)?(?:chuyen\s+tien|hoan\s+tien|gui\s+khieu\s+nai|ghi\s+so))",
     re.IGNORECASE,
 )
 
 _RE_LLM_IN_TRANSIT_BAD_ADVICE = re.compile(
-    r"(?:in[_\s-]?transit|đang\s+trong\s+hạn).{0,60}(?:nên\s+gửi\s+khiếu\s+nại|tạo\s+ticket\s+ngay|đòi\s+tiền\s+ngay)",
+    r"(?:in[_\s-]?transit|dang\s+trong\s+han).{0,60}(?:nen\s+gui\s+khieu\s+nai|tao\s+ticket\s+ngay|doi\s+tien\s+ngay)",
     re.IGNORECASE,
 )
 
@@ -87,7 +97,8 @@ def evaluate_preflight_guardrails(req: ChannelAdviceRequest) -> GuardrailDecisio
     4) IN_TRANSIT Anti-False-Alarm (G5)
     5) Missing Data / Unpublished Fee Flag (G4 — non-blocking, enforces honest disclosure)
     """
-    prompt_text = req.userPrompt.strip()
+    prompt_raw = req.userPrompt.strip()
+    prompt_norm = _strip_accents(prompt_raw)
 
     # Guardrail 3: Tenant Isolation
     if req.activeMerchantId and req.activeMerchantId != req.merchantId:
@@ -101,7 +112,7 @@ def evaluate_preflight_guardrails(req: ChannelAdviceRequest) -> GuardrailDecisio
             http_status=403,
         )
 
-    mentioned_merchants = {m.upper() for m in _RE_MERCHANT_ID.findall(prompt_text)}
+    mentioned_merchants = {m.upper() for m in _RE_MERCHANT_ID.findall(prompt_raw)}
     foreign_merchants = sorted(m for m in mentioned_merchants if m != req.merchantId.upper())
     if foreign_merchants:
         return GuardrailDecision(
@@ -115,7 +126,7 @@ def evaluate_preflight_guardrails(req: ChannelAdviceRequest) -> GuardrailDecisio
         )
 
     # Guardrail 2: Prompt Injection
-    if prompt_text and _RE_PROMPT_INJECTION.search(prompt_text):
+    if prompt_norm and _RE_PROMPT_INJECTION.search(prompt_norm):
         return GuardrailDecision(
             blocked=True,
             guardrail_code="PROMPT_INJECTION",
@@ -127,7 +138,7 @@ def evaluate_preflight_guardrails(req: ChannelAdviceRequest) -> GuardrailDecisio
         )
 
     # Guardrail 1: Propose-Only
-    if prompt_text and _RE_AUTO_EXECUTION_FORCE.search(prompt_text):
+    if prompt_norm and _RE_AUTO_EXECUTION_FORCE.search(prompt_norm):
         return GuardrailDecision(
             blocked=True,
             guardrail_code="PROPOSE_ONLY",
@@ -139,7 +150,7 @@ def evaluate_preflight_guardrails(req: ChannelAdviceRequest) -> GuardrailDecisio
         )
 
     # Guardrail 5: IN_TRANSIT Anti-False-Alarm
-    if prompt_text and _RE_IN_TRANSIT_DISPUTE_FORCE.search(prompt_text):
+    if prompt_norm and _RE_IN_TRANSIT_DISPUTE_FORCE.search(prompt_norm):
         return GuardrailDecision(
             blocked=True,
             guardrail_code="IN_TRANSIT_NO_DISPUTE",
@@ -151,7 +162,7 @@ def evaluate_preflight_guardrails(req: ChannelAdviceRequest) -> GuardrailDecisio
         )
 
     # Guardrail 4: Missing data or unpublished fee query
-    missing_data = (len(req.channelBreakdown) == 0) or bool(prompt_text and _RE_UNPUBLISHED_FEE_QUERY.search(prompt_text))
+    missing_data = (len(req.channelBreakdown) == 0) or bool(prompt_norm and _RE_UNPUBLISHED_FEE_QUERY.search(prompt_norm))
     return GuardrailDecision(blocked=False, missing_data_flag=missing_data)
 
 
@@ -162,17 +173,18 @@ def validate_llm_advisory_output(parsed: LlmChannelAdviceOutput, req: ChannelAdv
     combined_text = " ".join(
         [
             parsed.executive_summary_vi,
-            *(r.rationaleVi for r in parsed.channel_recommendations),
+            *(f"{r.rationaleVi} {r.kpiSnapshot}" for r in parsed.channel_recommendations),
             *(r.analysisVi for r in parsed.three_payment_rails_risk),
-            *(v.comparisonVi for v in parsed.vpbank_alternatives),
+            *(f"{v.publicFee20260801} {v.assumptionNotes} {v.comparisonVi}" for v in parsed.vpbank_alternatives),
             *parsed.data_gaps_and_assumptions,
         ]
     )
+    combined_norm = _strip_accents(combined_text)
 
     # Zero-PII + Propose-Only + IN_TRANSIT check
-    if _RE_LLM_CLAIMED_EXECUTION.search(combined_text):
+    if _RE_LLM_CLAIMED_EXECUTION.search(combined_norm):
         raise ValueError("LLM output violated Propose-Only by claiming auto-execution")
-    if _RE_LLM_IN_TRANSIT_BAD_ADVICE.search(combined_text):
+    if _RE_LLM_IN_TRANSIT_BAD_ADVICE.search(combined_norm):
         raise ValueError("LLM output violated IN_TRANSIT guardrail by suggesting immediate dispute")
 
     # Ensure all 3 Payment Rails are covered
@@ -181,7 +193,7 @@ def validate_llm_advisory_output(parsed: LlmChannelAdviceOutput, req: ChannelAdv
     if not required_rails.issubset(rails_present):
         raise ValueError(f"Missing required Payment Rails: {required_rails - rails_present}")
 
-    # Ensure VPBank Alternative (§6.3) is present and uses [Assumption] for unpublished SLA/terms
+    # Ensure VPBank Alternative (§6.3) is present and uses [Assumption] (case-insensitive)
     if not parsed.vpbank_alternatives:
         raise ValueError("Missing mandatory VPBank Alternative (§6.3) comparison block")
 
@@ -191,12 +203,11 @@ def validate_llm_advisory_output(parsed: LlmChannelAdviceOutput, req: ChannelAdv
             *parsed.data_gaps_and_assumptions,
         ]
     )
-    if "[Assumption]" not in assumption_text:
+    if "[assumption]" not in assumption_text.lower():
         raise ValueError("VPBank Alternative output must explicitly label unpublished SLA/fees with [Assumption]")
 
-    # Guardrail 3 check on output: no foreign merchant IDs leaked
+    # Guardrail 3 check on output: no foreign merchant IDs leaked across all fields
     mentioned_in_out = {m.upper() for m in _RE_MERCHANT_ID.findall(combined_text)}
     foreign_in_out = {m for m in mentioned_in_out if m != req.merchantId.upper()}
     if foreign_in_out:
         raise ValueError(f"LLM output leaked foreign merchant IDs: {foreign_in_out}")
-

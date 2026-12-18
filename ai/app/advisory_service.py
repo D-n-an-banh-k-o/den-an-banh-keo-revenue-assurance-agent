@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import time
 from collections import OrderedDict
@@ -20,6 +21,7 @@ from app.guardrails import (
 from app.pii_guard import assert_zero_pii, mask_pii
 from app.prompts import (
     BRANCH2_ADVISORY_SYSTEM_INSTRUCTION,
+    FAST_TIMEOUT_MS,
     MODEL_TIERS,
     PRO_TIMEOUT_MS,
     PRO_TIMEOUT_SECONDS,
@@ -34,11 +36,14 @@ from app.schemas import (
     VpbankAlternativeItem,
 )
 
+logger = logging.getLogger(__name__)
+
 AI_DIR = Path(__file__).resolve().parent.parent
 REPO_ROOT = AI_DIR.parent
 
 MAX_ADVISORY_CACHE_SIZE: int = 128
-_ADVISORY_CACHE: OrderedDict[tuple[str, str, str, int, int], ChannelAdviceResponse] = OrderedDict()
+_ADVISORY_CACHE: OrderedDict[tuple[str, str, str, str, int, int, int], ChannelAdviceResponse] = OrderedDict()
+_MARKETPLACE_CHANNELS = {"TIKTOK", "SHOPEE", "SFOOD", "GRAB", "LAZADA"}
 
 
 def clear_advisory_cache() -> None:
@@ -46,7 +51,7 @@ def clear_advisory_cache() -> None:
     _ADVISORY_CACHE.clear()
 
 
-def _cache_put(key: tuple[str, str, str, int, int], value: ChannelAdviceResponse) -> None:
+def _cache_put(key: tuple[str, str, str, str, int, int, int], value: ChannelAdviceResponse) -> None:
     if value.fallbackUsed or value.guardrailBlocked:
         return
     _ADVISORY_CACHE[key] = value
@@ -96,6 +101,18 @@ def _build_deterministic_vpbank_alternatives(req: ChannelAdviceRequest) -> list[
     has_web = any(c.channelCode.upper() == "WEB" for c in req.channelBreakdown)
     has_pos = any(c.channelCode.upper() == "POS" for c in req.channelBreakdown)
     pos_gmv = sum(c.gmvVnd for c in req.channelBreakdown if c.channelCode.upper() == "POS")
+    banking_app = "VPBank NEO / NEO Accept" if is_household else "VPBank NEOBiz"
+
+    ecompay_comparison = (
+        "Không phù hợp với Hộ kinh doanh không có kênh website (tránh phát sinh nhu cầu cổng quốc tế 700.000đ/MID/tháng); "
+        "ưu tiên MerchantQR và SoftPOS trên VPBank NEO / NEO Accept."
+        if (is_household and not has_web)
+        else (
+            "Phù hợp chuẩn hóa cổng thanh toán cho kênh WEB để VPBank trực tiếp làm acquirer xử lý tranh chấp thẻ và gom tiền về một đầu mối. "
+            "Cổng nội địa miễn phí duy trì (0đ/tháng + 1.500đ/GD); theo quy tắc MS3-03A chỉ nên bật cổng quốc tế (700.000đ/MID/tháng) "
+            "khi merchant có đủ doanh số thẻ quốc tế."
+        )
+    )
 
     return [
         VpbankAlternativeItem(
@@ -112,8 +129,8 @@ def _build_deterministic_vpbank_alternatives(req: ChannelAdviceRequest) -> list[
                 "[Assumption] Định dạng file/API đối soát và mã tham chiếu theo đơn chưa công bố."
             ),
             comparisonVi=(
-                "Phù hợp thay thế chuyển khoản thường để tạo VietQR động theo đơn, tự khớp giao dịch, "
-                "gom dòng tiền bán hàng về VPBank NEOBiz và tách bạch dòng tiền cá nhân/non-sales."
+                f"Phù hợp thay thế chuyển khoản thường/QR tĩnh để tạo VietQR động theo đơn, chống giả bill, tự khớp giao dịch, "
+                f"gom dòng tiền bán hàng về {banking_app} và tách bạch dòng tiền cá nhân/phi doanh thu."
             ),
         ),
         VpbankAlternativeItem(
@@ -121,18 +138,16 @@ def _build_deterministic_vpbank_alternatives(req: ChannelAdviceRequest) -> list[
             productName="VPBank EcomPay (Cổng thanh toán trực tuyến)",
             fitForMerchant=has_web or not is_household,
             publicFee20260801=(
-                "Thẻ ghi nợ nội địa 0,7%; quốc tế trong VN 1,4%–2,2%; ngoài VN 3,5%–3,8%; "
-                "phí GD nội địa 1.500đ/GD, quốc tế 2.500–3.000đ/GD + 700.000đ/MID/tháng "
+                "Thẻ ghi nợ nội địa 0,7%; quốc tế trong VN 1,4%–2,2%; ngoài VN 3,5%–3,8%. "
+                "Cổng nội địa: miễn phí duy trì (0đ/tháng) + 1.500đ/GD. "
+                "Cổng quốc tế: 700.000đ/MID/tháng + 2.500đ/GD (MPGS) hoặc 3.000đ/GD (Cybersource) "
                 "(hiệu lực 01/08/2026 — [Vietnam Market Evidence — S14])."
             ),
             assumptionNotes=(
-                "[Assumption] Chu kỳ quyết toán T+N và định dạng file đối soát EcomPay chưa công bố công khai; "
-                "phí ví/cổng sandbox (MoMo, VNPay, OnePay) ghi nhận [Không công bố — theo hợp đồng], không gán cho VPBank."
+                "[Assumption] Chu kỳ quyết toán T+N và định dạng file/API đối soát EcomPay chưa công bố công khai; "
+                "phí ví/cổng ngoài (MoMo, VNPay, OnePay) ghi nhận [Không công bố — theo hợp đồng], không gán cho VPBank."
             ),
-            comparisonVi=(
-                "Nếu kênh WEB đang gặp tỷ lệ lỗi đối soát/thu trùng cao, có thể cân nhắc chuẩn hóa về EcomPay "
-                "để VPBank trực tiếp làm acquirer xử lý tranh chấp thẻ và gom payout về một đầu mối."
-            ),
+            comparisonVi=ecompay_comparison,
         ),
         VpbankAlternativeItem(
             productId="SmartPOS",
@@ -143,10 +158,10 @@ def _build_deterministic_vpbank_alternatives(req: ChannelAdviceRequest) -> list[
                 "thuê POS 3G 160.000đ/tháng, SmartPOS 200.000đ/tháng (miễn nếu doanh số POS ≥ 60.000.000đ/tháng — S14)."
             ),
             assumptionNotes=(
-                "[Assumption] Chu kỳ T+N chưa công bố công khai; điều kiện miễn thuê máy ≥ 60tr/tháng cần đối chiếu doanh số thực."
+                "[Assumption] Chu kỳ T+N chưa công bố công khai; điều kiện miễn thuê máy ≥ 60.000.000đ/tháng cần đối chiếu doanh số thực."
             ),
             comparisonVi=(
-                "Phù hợp SME có quầy thu ngân giá trị thẻ cao; hiện doanh số POS sandbox chưa đạt ngưỡng 60tr/tháng "
+                "Phù hợp doanh nghiệp SME có quầy thu ngân giá trị thẻ cao; hiện doanh số POS sandbox chưa đạt ngưỡng 60.000.000đ/tháng "
                 "nên cần tính phí thuê 200.000đ/tháng vào bài toán chi phí."
             ),
         ),
@@ -162,7 +177,8 @@ def _build_deterministic_vpbank_alternatives(req: ChannelAdviceRequest) -> list[
                 "[Assumption] T+N và điều kiện chi tiết gói quảng bá NEO Accept 'Miễn phí quẹt POS' chưa nêu đủ trong biểu phí -> cần xác minh VPBank."
             ),
             comparisonVi=(
-                "Lựa chọn chi phí cố định thấp nhất (50.000đ/tháng) cho Hộ kinh doanh hoặc điểm bán chưa muốn đầu tư máy POS cứng."
+                "Lựa chọn chi phí cố định thấp nhất (50.000đ/tháng) trên điện thoại NFC qua VPBank NEO / NEO Accept "
+                "cho Hộ kinh doanh hoặc điểm bán chưa muốn đầu tư máy POS cứng."
             ),
         ),
     ]
@@ -175,27 +191,40 @@ def build_deterministic_advisory_fallback(
 ) -> ChannelAdviceResponse:
     """Deterministic Zero-Arithmetic & Zero-PII fallback for Branch 2 PRO tier."""
     safe_req = ChannelAdviceRequest.model_validate(mask_pii(req.model_dump()))
+    is_household = safe_req.isHousehold
+    has_web = any(c.channelCode.upper() == "WEB" for c in safe_req.channelBreakdown)
+    banking_app = "VPBank NEO / NEO Accept" if is_household else "VPBank NEOBiz"
+    vpbank_target = "VPBank MerchantQR và SoftPOS (NEO Accept)" if (is_household and not has_web) else "VPBank MerchantQR và EcomPay (cổng nội địa 0đ/tháng)"
 
     channel_recs: list[ChannelRecommendationItem] = []
     for ch in safe_req.channelBreakdown:
+        ch_upper = ch.channelCode.upper()
+        is_marketplace = ch_upper in _MARKETPLACE_CHANNELS
         if ch.matchRate >= 95.0 and ch.openExposureVnd == 0:
             action = "GIU"
             rationale = (
-                f"Kênh {ch.channelCode} đạt matchRate {ch.matchRate:.2f}%, openExposureVnd = 0đ, "
+                f"Kênh {ch.channelCode} đạt tỷ lệ khớp {ch.matchRate:.2f}%, không phát sinh phơi nhiễm mở (0đ), "
                 f"quyết toán trung bình {ch.avgSettlementDays:.2f} ngày — tiếp tục duy trì và chuẩn hóa chứng từ."
+            )
+        elif is_marketplace:
+            action = "GIU" if ch.matchRate >= 85.0 else "DOI"
+            rationale = (
+                f"Kênh sàn {ch.channelCode} đạt tỷ lệ khớp {ch.matchRate:.2f}% ({ch.exceptionCount} đơn ngoại lệ), "
+                f"phí hiệu dụng {ch.effectiveFeeBps} bps (tổng khấu trừ {_format_vnd(ch.deductionsVnd)}). "
+                f"Không gắn cổng thanh toán lên sàn; tập trung tối ưu đối soát phí sàn, kiểm soát khấu trừ chéo và kéo khách quen mua trực tiếp (D2C) qua {vpbank_target}."
             )
         elif ch.matchRate < 85.0 or ch.openExposureVnd != 0:
             action = "DOI"
             rationale = (
-                f"Kênh {ch.channelCode} có matchRate {ch.matchRate:.2f}%, {ch.exceptionCount} đơn ngoại lệ, "
-                f"openExposureVnd = {_format_vnd(ch.openExposureVnd)}, phí hiệu dụng {ch.effectiveFeeBps} bps — "
-                f"đề xuất tối ưu luồng đối soát hoặc chuyển dần sang cổng/QR động có mã tham chiếu chuẩn."
+                f"Kênh {ch.channelCode} có tỷ lệ khớp {ch.matchRate:.2f}%, {ch.exceptionCount} đơn ngoại lệ, "
+                f"phơi nhiễm mở {_format_vnd(ch.openExposureVnd)}, phí hiệu dụng {ch.effectiveFeeBps} bps — "
+                f"đề xuất tối ưu luồng đối soát hoặc chuẩn hóa sang {vpbank_target} có mã tham chiếu theo đơn."
             )
         else:
             action = "GIU"
             rationale = (
-                f"Kênh {ch.channelCode} đạt matchRate {ch.matchRate:.2f}% với phí hiệu dụng {ch.effectiveFeeBps} bps "
-                f"(khấu trừ {_format_vnd(ch.deductionsVnd)}) — giữ vận hành kèm theo dõi ngoại lệ."
+                f"Kênh {ch.channelCode} đạt tỷ lệ khớp {ch.matchRate:.2f}% với phí hiệu dụng {ch.effectiveFeeBps} bps "
+                f"(khấu trừ {_format_vnd(ch.deductionsVnd)}) — duy trì vận hành kèm theo dõi ngoại lệ."
             )
         channel_recs.append(
             ChannelRecommendationItem(
@@ -204,19 +233,18 @@ def build_deterministic_advisory_fallback(
                 rationaleVi=rationale,
                 kpiSnapshot=(
                     f"{ch.ordersCount} đơn • GMV {_format_vnd(ch.gmvVnd)} • "
-                    f"matchRate {ch.matchRate:.2f}% • {ch.effectiveFeeBps} bps"
+                    f"tỷ lệ khớp {ch.matchRate:.2f}% • {ch.effectiveFeeBps} bps"
                 ),
             )
         )
 
-    # Recommend adding MerchantQR if not yet using dynamic QR
     channel_recs.append(
         ChannelRecommendationItem(
             channelCode="VPBANK_MERCHANT_QR",
             action="THEM",
             rationaleVi=(
-                "Đề xuất bổ sung VPBank MerchantQR (VietQR động theo đơn) để tự động khớp tiền về, "
-                "tách bạch dòng tiền bán hàng và non-sales trên tài khoản NEOBiz."
+                f"Đề xuất bổ sung VPBank MerchantQR (VietQR động theo đơn) để chống giả bill, tự động khớp tiền về, "
+                f"tách bạch dòng tiền bán hàng và dòng phi doanh thu trên {banking_app}."
             ),
             kpiSnapshot="Biểu phí công khai 01/08/2026: 0,3% (Zero Fee 2026 có điều kiện [Assumption])",
         )
@@ -227,36 +255,52 @@ def build_deterministic_advisory_fallback(
     cap_inj = safe_req.salesVsNonSales.nonSalesCapitalInjectionVnd
     cb_count = safe_req.rmRiskSignals.chargebackCount
 
+    if safe_req.redExposureVnd < 0:
+        p1_abs_str = _format_vnd(abs(safe_req.redExposureVnd))
+        card_analysis = (
+            f"CẢNH BÁO ƯU TIÊN SỐ 1 (P1 — Tiền của khách hàng): Phát sinh thu thừa/giữ nhầm tiền khách {p1_abs_str} (giỏ Đỏ), "
+            f"bắt buộc trình duyệt hoàn trả trong 24 giờ theo quy trình Maker-Checker (Propose-Only). "
+            f"Ghi nhận {cb_count} ca chargeback; cần lưu đủ chứng từ giao hàng/hóa đơn để giảm rủi ro trích nợ ngược (representment) và giữ reserve."
+        )
+    else:
+        card_analysis = (
+            f"Ghi nhận {cb_count} ca chargeback và không có phơi nhiễm giỏ Đỏ (0đ). "
+            "Cần lưu đủ chứng từ giao hàng/hóa đơn cho giao dịch thẻ để phòng rủi ro trích nợ ngược (representment) và chi phí dự phòng (reserve)."
+        )
+
+    cod_target_phrase = (
+        "VPBank MerchantQR / SoftPOS cho khách mua trực tiếp tại quán hoặc đặt trực tiếp (D2C)"
+        if (is_household and not has_web)
+        else "trả trước qua VPBank EcomPay (cổng nội địa 0đ/tháng) / MerchantQR cho đơn website và khách quen D2C"
+    )
+
     rails = [
         PaymentRailRiskItem(
             railCode="CARD_POS_ECOMP",
             railNameVi="Thẻ / POS / EcomPay (Chargeback & Representment)",
             riskLevel="HIGH" if (safe_req.redExposureVnd < 0 or cb_count > 0) else "MEDIUM",
-            analysisVi=(
-                f"Ghi nhận {cb_count} ca chargeback và redExposureVnd = {_format_vnd(safe_req.redExposureVnd)} "
-                "(ưu tiên P1 hoàn tiền khách hàng nếu có thu trùng DUPLICATE_CAPTURE). "
-                "Cần lưu đủ chứng từ giao hàng/hóa đơn để giảm rủi ro trích nợ ngược (representment) và giữ reserve."
-            ),
+            analysisVi=card_analysis,
         ),
         PaymentRailRiskItem(
             railCode="COD_MARKETPLACE",
-            railNameVi="COD / Sàn TMĐT (Đọng vốn lưu động)",
+            railNameVi="COD / Sàn TMĐT (Đọng vốn lưu động & Khấu trừ chéo)",
             riskLevel="HIGH" if safe_req.yellowExposureVnd > 0 else "MEDIUM",
             analysisVi=(
                 f"Chu kỳ quyết toán bình quân {safe_req.avgSettlementDays:.2f} ngày; "
-                f"yellowExposureVnd = {_format_vnd(safe_req.yellowExposureVnd)}, có {safe_req.inTransitCount} đơn IN_TRANSIT "
+                f"phơi nhiễm giỏ Vàng {_format_vnd(safe_req.yellowExposureVnd)}, có {safe_req.inTransitCount} đơn đang trong hạn quyết toán IN_TRANSIT "
                 "(tách bạch hoàn toàn khỏi thất thoát, khóa khiếu nại đến hết ngày ân hạn). "
-                "Khuyến khích chuyển bớt COD sang trả trước qua EcomPay / MerchantQR để giảm đọng vốn."
+                "Lưu ý rủi ro khấu trừ chéo (cross-deduction) phí vận chuyển/hoàn hàng/voucher trên sàn TMĐT; "
+                f"khuyến khích kéo khách quen sang {cod_target_phrase} để giảm đọng vốn."
             ),
         ),
         PaymentRailRiskItem(
             railCode="QR_BANK_TRANSFER",
-            railNameVi="QR / Chuyển khoản thường (Unmatched Mapping & AML Non-Sales)",
+            railNameVi="QR / Chuyển khoản thường (Unmatched Mapping, Giả bill & AML Non-Sales)",
             riskLevel="HIGH" if (aml_count > 0 or non_sales_pct >= 5.0) else "LOW",
             analysisVi=(
-                f"Dòng tiền non-sales chiếm {non_sales_pct:.2f}% tổng sao kê (góp vốn ngoài bán hàng: {_format_vnd(cap_inj)}, "
-                f"amlSignalCount = {aml_count}). Bắt buộc tách khỏi Verified Revenue và gắn cờ xác minh nguồn cho bộ phận tuân thủ "
-                "(Agent không tự kết luận rửa tiền); nên dùng VietQR động theo đơn để giảm lỗi unmatched."
+                f"Dòng tiền phi doanh thu chiếm {non_sales_pct:.2f}% tổng sao kê (góp vốn ngoài bán hàng: {_format_vnd(cap_inj)}, "
+                f"ghi nhận {aml_count} tín hiệu AML). Bắt buộc tách khỏi Doanh thu Xác thực (Verified Revenue) và gắn cờ xác minh nguồn cho bộ phận tuân thủ "
+                "(Agent không tự kết luận rửa tiền); nên thay QR tĩnh bằng VPBank MerchantQR động theo đơn để chặn rủi ro giả bill/chỉnh sửa ảnh chuyển khoản và giảm lỗi không khớp mã đơn."
             ),
         ),
     ]
@@ -271,12 +315,17 @@ def build_deterministic_advisory_fallback(
             "Thiếu dữ liệu chi tiết theo kênh hoặc biểu phí đối tác chưa công bố: hệ thống thừa nhận rõ giới hạn dữ liệu, không bịa số.",
         )
 
+    p1_lead = (
+        f"ƯU TIÊN SỐ 1 (P1 — Tiền của khách hàng): cần trình duyệt hoàn trả {_format_vnd(abs(safe_req.redExposureVnd))} trong 24 giờ (Propose-Only). "
+        if safe_req.redExposureVnd < 0
+        else ""
+    )
     exec_summary = (
-        f"Merchant {safe_req.merchantId} ({safe_req.businessTypeLabel}) đạt matchRate {safe_req.matchRate:.2f}% "
+        f"{p1_lead}Merchant {safe_req.merchantId} ({safe_req.businessTypeLabel}) đạt tỷ lệ khớp {safe_req.matchRate:.2f}% "
         f"trên {safe_req.totalOrdersCount} đơn (doanh thu {_format_vnd(safe_req.totalRevenueVnd)}, "
-        f"openExposureVnd = {_format_vnd(safe_req.openExposureVnd)}, non-sales {non_sales_pct:.2f}%). "
-        "Khuyến nghị ưu tiên xử lý các khoản phơi nhiễm quá hạn/thu trùng theo quy trình Propose-Only (Maker-Checker), "
-        "tách bạch dòng non-sales khỏi Verified Revenue và chuẩn hóa thu hộ qua VPBank MerchantQR / EcomPay (theo bảng so sánh §6.3)."
+        f"phơi nhiễm mở {_format_vnd(safe_req.openExposureVnd)}, dòng phi doanh thu {non_sales_pct:.2f}%). "
+        f"Khuyến nghị ưu tiên xử lý ngoại lệ theo quy trình Propose-Only (Maker-Checker), "
+        f"tách bạch dòng phi doanh thu khỏi Doanh thu Xác thực và chuẩn hóa thanh toán qua {vpbank_target} (theo bảng so sánh §6.3)."
     )
 
     response = ChannelAdviceResponse(
@@ -305,6 +354,44 @@ def build_deterministic_advisory_fallback(
     return response
 
 
+def _invoke_gemini_once(
+    api_key: str,
+    model_name: str,
+    prompt: str,
+    timeout_ms: int,
+    timeout_seconds: float,
+) -> LlmChannelAdviceOutput:
+    """Invoke Gemini Interactions API once (attempts=1, store=False) and parse strict JSON."""
+    client = genai.Client(
+        api_key=api_key,
+        http_options={
+            "timeout": timeout_ms,
+            "retry_options": {"attempts": 1},
+        },
+    )
+    interaction = client.interactions.create(
+        model=model_name,
+        system_instruction=BRANCH2_ADVISORY_SYSTEM_INSTRUCTION,
+        input=prompt,
+        response_format={
+            "type": "text",
+            "mime_type": "application/json",
+            "schema": LlmChannelAdviceOutput.model_json_schema(),
+        },
+        store=False,
+        timeout=timeout_seconds,
+    )
+    output_text = getattr(interaction, "output_text", None) or ""
+    if not output_text and getattr(interaction, "outputs", None):
+        for item in reversed(interaction.outputs):
+            if getattr(item, "type", None) == "text" and getattr(item, "text", None):
+                output_text = item.text
+                break
+    if not output_text:
+        raise ValueError(f"Empty output_text from {model_name}")
+    return LlmChannelAdviceOutput.model_validate_json(output_text)
+
+
 def advise_channels(req: ChannelAdviceRequest, use_cache: bool = True) -> ChannelAdviceResponse:
     """Branch 2 (PRO): Channel Advisory + VPBank Alternative §6.3 + 5 Guardrails."""
     # Fail-closed Zero-PII check before anything else
@@ -322,7 +409,9 @@ def advise_channels(req: ChannelAdviceRequest, use_cache: bool = True) -> Channe
     cache_key = (
         safe_req.merchantId,
         "channel_advisory",
+        safe_req.asOfDate,
         prompt_hash,
+        len(safe_req.channelBreakdown),
         safe_req.totalOrdersCount,
         safe_req.openExposureVnd,
     )
@@ -342,65 +431,69 @@ def advise_channels(req: ChannelAdviceRequest, use_cache: bool = True) -> Channe
             latency_ms=0.5,
         )
 
-    model_name = MODEL_TIERS["PRO"]
     prompt = build_branch2_advisory_prompt(json.dumps(safe_dict, ensure_ascii=False))
+    candidate_tiers = [
+        (MODEL_TIERS["PRO"], PRO_TIMEOUT_MS, PRO_TIMEOUT_SECONDS),
+        (MODEL_TIERS["FAST"], FAST_TIMEOUT_MS * 2, 30.0),
+    ]
 
     t0 = time.perf_counter()
-    try:
-        client = genai.Client(
-            api_key=api_key,
-            http_options={
-                "timeout": PRO_TIMEOUT_MS,
-                "retry_options": {"attempts": 1},
-            },
-        )
-        interaction = client.interactions.create(
-            model=model_name,
-            system_instruction=BRANCH2_ADVISORY_SYSTEM_INSTRUCTION,
-            input=prompt,
-            response_format={
-                "type": "text",
-                "mime_type": "application/json",
-                "schema": LlmChannelAdviceOutput.model_json_schema(),
-            },
-            store=False,
-            timeout=PRO_TIMEOUT_SECONDS,
-        )
-        output_text = ""
-        for item in reversed(interaction.outputs or []):
-            if getattr(item, "type", None) == "text" and getattr(item, "text", None):
-                output_text = item.text
-                break
-        if not output_text:
-            raise ValueError("Empty text output from Gemini PRO")
+    response: ChannelAdviceResponse | None = None
+    for model_name, timeout_ms, timeout_s in candidate_tiers:
+        try:
+            parsed = _invoke_gemini_once(
+                api_key=api_key,
+                model_name=model_name,
+                prompt=prompt,
+                timeout_ms=timeout_ms,
+                timeout_seconds=timeout_s,
+            )
+            validate_llm_advisory_output(parsed, safe_req)
+            elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
+            response = ChannelAdviceResponse(
+                merchantId=safe_req.merchantId,
+                asOfDate=safe_req.asOfDate,
+                proposalStatus="PROPOSED",
+                guardrailBlocked=False,
+                guardrailCode="MISSING_DATA_NO_HALLUCINATION" if decision.missing_data_flag else None,
+                guardrailMessageVi=(
+                    "Đã áp dụng Guardrail #4: ghi nhận rõ dữ liệu thiếu / biểu phí chưa công bố với [Assumption]."
+                    if decision.missing_data_flag
+                    else None
+                ),
+                executiveSummaryVi=parsed.executive_summary_vi,
+                channelRecommendations=parsed.channel_recommendations,
+                threePaymentRailsRisk=parsed.three_payment_rails_risk,
+                primaryRecommendationIsVpbank=parsed.primary_recommendation_is_vpbank,
+                vpbankAlternatives=parsed.vpbank_alternatives,
+                dataGapsAndAssumptions=parsed.data_gaps_and_assumptions,
+                modelUsed=model_name,
+                cached=False,
+                fallbackUsed=False,
+                latencyMs=elapsed_ms,
+            )
+            break
+        except ValueError as exc:
+            # Guardrail or schema validation failure — log Zero-PII reason and fall back deterministically
+            logger.warning(
+                "Branch2 validation failure on %s for %s: %s (%s)",
+                model_name,
+                safe_req.merchantId,
+                type(exc).__name__,
+                str(exc)[:120],
+            )
+            break
+        except Exception as exc:
+            # Transient API / 503 / timeout error — log Zero-PII reason and try next tier if available
+            logger.warning(
+                "Branch2 API error on %s for %s: %s",
+                model_name,
+                safe_req.merchantId,
+                type(exc).__name__,
+            )
+            continue
 
-        parsed = LlmChannelAdviceOutput.model_validate_json(output_text)
-        validate_llm_advisory_output(parsed, safe_req)
-        elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
-
-        response = ChannelAdviceResponse(
-            merchantId=safe_req.merchantId,
-            asOfDate=safe_req.asOfDate,
-            proposalStatus="PROPOSED",
-            guardrailBlocked=False,
-            guardrailCode="MISSING_DATA_NO_HALLUCINATION" if decision.missing_data_flag else None,
-            guardrailMessageVi=(
-                "Đã áp dụng Guardrail #4: ghi nhận rõ dữ liệu thiếu / biểu phí chưa công bố với [Assumption]."
-                if decision.missing_data_flag
-                else None
-            ),
-            executiveSummaryVi=parsed.executive_summary_vi,
-            channelRecommendations=parsed.channel_recommendations,
-            threePaymentRailsRisk=parsed.three_payment_rails_risk,
-            primaryRecommendationIsVpbank=parsed.primary_recommendation_is_vpbank,
-            vpbankAlternatives=parsed.vpbank_alternatives,
-            dataGapsAndAssumptions=parsed.data_gaps_and_assumptions,
-            modelUsed=model_name,
-            cached=False,
-            fallbackUsed=False,
-            latencyMs=elapsed_ms,
-        )
-    except Exception:
+    if response is None:
         elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
         response = build_deterministic_advisory_fallback(
             safe_req,
@@ -411,4 +504,3 @@ def advise_channels(req: ChannelAdviceRequest, use_cache: bool = True) -> Channe
     if use_cache:
         _cache_put(cache_key, response)
     return response
-

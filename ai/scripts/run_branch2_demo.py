@@ -18,7 +18,10 @@ OUT_MD = WORKSPACE_ROOT / "returns" / "ms3" / "ai-branch2-vpbank-logs.md"
 if str(AI_DIR) not in sys.path:
     sys.path.insert(0, str(AI_DIR))
 
+from fastapi.testclient import TestClient  # noqa: E402
+
 from app.advisory_service import advise_channels, clear_advisory_cache  # noqa: E402
+from app.main import app as fastapi_app  # noqa: E402
 from app.pii_guard import assert_zero_pii, mask_pii  # noqa: E402
 from app.schemas import ChannelAdviceRequest  # noqa: E402
 
@@ -158,9 +161,16 @@ def main() -> None:
         assert_zero_pii(safe_in)
         req = ChannelAdviceRequest.model_validate(safe_in)
 
+        # Under free-tier burst limits, retry the demo runner call with brief spacing if transient 503/429 occurs
         res = advise_channels(req, use_cache=True)
+        for _ in range(3):
+            if not res.fallbackUsed:
+                break
+            time.sleep(4.0)
+            res = advise_channels(req, use_cache=True)
         res_cached = advise_channels(req, use_cache=True)
         assert_zero_pii(res.model_dump())
+        time.sleep(3.0)
 
         summary_rows.append(
             f"| `{req.merchantId}` ({req.merchantName}) | `{res.modelUsed}` | `{res.fallbackUsed}` | `{res.latencyMs} ms` | `{res_cached.cached}` (`{res_cached.latencyMs} ms`) | `{len(res.threePaymentRailsRisk)}/3` rails | `{len(res.vpbankAlternatives)}` sản phẩm |"
@@ -257,6 +267,26 @@ def main() -> None:
                 "",
             ]
         )
+
+    # Extra verification: Trusted Header X-Active-Merchant-Id overrides forged body activeMerchantId -> 403
+    http_client = TestClient(fastapi_app)
+    forged_body = {**base_mch018, "activeMerchantId": "MCH-018"}
+    http_403_resp = http_client.post(
+        "/internal/channel-advice",
+        json=forged_body,
+        headers={"X-Active-Merchant-Id": "MCH-011"},
+    )
+    md_lines.extend(
+        [
+            "### Guardrail 3B — Anti-Bypass Header `X-Active-Merchant-Id` ghi đè Body `activeMerchantId` (HTTP 403)",
+            "- **Request:** `POST /internal/channel-advice` với Header `X-Active-Merchant-Id: MCH-011`, Body `merchantId: \"MCH-018\"`, Body `activeMerchantId: \"MCH-018\"` (giả mạo).",
+            f"- **HTTP Status:** `{http_403_resp.status_code}`",
+            "```json",
+            json.dumps(http_403_resp.json(), ensure_ascii=False, indent=2),
+            "```",
+            "",
+        ]
+    )
 
     OUT_MD.parent.mkdir(parents=True, exist_ok=True)
     OUT_MD.write_text("\n".join(md_lines), encoding="utf-8")
