@@ -60,7 +60,7 @@ def internal_channel_advice(
         result.guardrailBlocked
         and result.guardrailCode == "TENANT_ISOLATION"
         and effective_req.activeMerchantId
-        and effective_req.activeMerchantId != effective_req.merchantId
+        and effective_req.activeMerchantId.strip().upper() != effective_req.merchantId.strip().upper()
     ):
         raise HTTPException(status_code=403, detail=result.guardrailMessageVi or "403 Forbidden: Tenant Isolation")
     return result

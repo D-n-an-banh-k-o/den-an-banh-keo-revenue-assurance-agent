@@ -363,3 +363,89 @@ def test_hkd_mch002_no_ecompay_contradiction_and_s14_domestic_zero_fee(monkeypat
     ecompay = next(v for v in body["vpbankAlternatives"] if v["productId"] == "EcomPay")
     assert ecompay["fitForMerchant"] is False
     assert "0đ/tháng" in ecompay["publicFee20260801"]
+
+
+def test_live_output_deterministic_grounding_s14_hkd_and_qr_aml(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify live LLM output is deterministically grounded for S14 fees, MS3-03A, HKD fit, and QR/AML."""
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-grounding")
+
+    # Simulate an LLM that truncates EcomPay S14 fees, mislabels 01/08/2026 as [Assumption],
+    # marks SmartPOS=True for low-POS HKD, and omits fake-bill / AML details.
+    sloppy_llm_json = json.dumps(
+        {
+            "executive_summary_vi": "Tóm tắt thử nghiệm.",
+            "channel_recommendations": [],
+            "three_payment_rails_risk": [
+                {"railCode": "CARD_POS_ECOMP", "railNameVi": "Thẻ / POS / EcomPay", "riskLevel": "LOW", "analysisVi": "Ổn định."},
+                {"railCode": "COD_MARKETPLACE", "railNameVi": "COD / Sàn TMĐT", "riskLevel": "MEDIUM", "analysisVi": "Theo dõi."},
+                {"railCode": "QR_BANK_TRANSFER", "railNameVi": "QR / CK thường", "riskLevel": "HIGH", "analysisVi": "Có dòng tiền ngoài bán hàng."},
+            ],
+            "primary_recommendation_is_vpbank": False,
+            "vpbank_alternatives": [
+                {
+                    "productId": "EcomPay",
+                    "productName": "VPBank EcomPay",
+                    "fitForMerchant": True,
+                    "publicFee20260801": "Phí ngắn gọn bị cắt xén",
+                    "assumptionNotes": "Biểu phí 01/08/2026 là [Assumption]",
+                    "comparisonVi": "Dùng cho web.",
+                },
+                {
+                    "productId": "SmartPOS",
+                    "productName": "VPBank SmartPOS",
+                    "fitForMerchant": True,
+                    "publicFee20260801": "Cắt xén",
+                    "assumptionNotes": "[Assumption] T+N",
+                    "comparisonVi": "Máy POS.",
+                },
+            ],
+            "data_gaps_and_assumptions": [
+                "Biểu phí chi tiết và thời gian quyết toán T+N của VPBank giả định theo chính sách công bố ngày 01/08/2026 [Assumption]."
+            ],
+        },
+        ensure_ascii=False,
+    )
+
+    class _SloppyInteractions:
+        def create(self, **kwargs):  # type: ignore[no-untyped-def]
+            return SimpleNamespace(output_text=sloppy_llm_json)
+
+    class _FakeClient:
+        def __init__(self, **kwargs):  # type: ignore[no-untyped-def]
+            self.interactions = _SloppyInteractions()
+
+    monkeypatch.setattr(advisory_service.genai, "Client", _FakeClient)
+
+    # 1) SME with WEB + AML (MCH-018): S14 fees grounded, MS3-03A rule injected, QR fake-bill + AML injected, 01/08/2026 separated
+    resp_sme = client.post("/internal/channel-advice", json=_sample_mch018_payload())
+    assert resp_sme.status_code == 200
+    body_sme = resp_sme.json()
+    assert body_sme["fallbackUsed"] is False
+    ecompay_sme = next(v for v in body_sme["vpbankAlternatives"] if v["productId"] == "EcomPay")
+    assert "0đ/tháng" in ecompay_sme["publicFee20260801"]
+    assert "700.000đ/MID/tháng" in ecompay_sme["publicFee20260801"]
+    assert "thẻ quốc tế" in ecompay_sme["comparisonVi"].lower()
+    qr_rail = next(r for r in body_sme["threePaymentRailsRisk"] if r["railCode"] == "QR_BANK_TRANSFER")
+    assert "giả bill" in qr_rail["analysisVi"].lower()
+    assert "80.000.000đ" in qr_rail["analysisVi"]
+    assert "verified revenue" in qr_rail["analysisVi"].lower()
+    assert not any("giả định theo chính sách công bố ngày 01/08/2026" in g for g in body_sme["dataGapsAndAssumptions"])
+    assert any("Vietnam Market Evidence — S14" in g for g in body_sme["dataGapsAndAssumptions"])
+
+    # 2) HKD with POS < 60M & no WEB (MCH-002): SmartPOS & EcomPay forced fitForMerchant=False
+    hkd_payload = {
+        **_sample_mch018_payload(),
+        "merchantId": "MCH-002",
+        "isHousehold": True,
+        "channelBreakdown": [
+            {"channelCode": "POS", "ordersCount": 33, "gmvVnd": 5361000, "exceptionCount": 4, "matchRate": 87.88, "effectiveFeeBps": 120, "deductionsVnd": 46683, "openExposureVnd": 155000, "inTransitCount": 2, "avgSettlementDays": 2.26},
+            {"channelCode": "SFOOD", "ordersCount": 28, "gmvVnd": 4838000, "exceptionCount": 5, "matchRate": 82.14, "effectiveFeeBps": 2377, "deductionsVnd": 943360, "openExposureVnd": 0, "inTransitCount": 4, "avgSettlementDays": 1.75},
+        ],
+    }
+    resp_hkd = client.post("/internal/channel-advice", json=hkd_payload)
+    assert resp_hkd.status_code == 200
+    vp_map = {v["productId"]: v for v in resp_hkd.json()["vpbankAlternatives"]}
+    assert vp_map["MerchantQR"]["fitForMerchant"] is True
+    assert vp_map["SoftPOS"]["fitForMerchant"] is True
+    assert vp_map["SmartPOS"]["fitForMerchant"] is False
+    assert vp_map["EcomPay"]["fitForMerchant"] is False

@@ -392,6 +392,129 @@ def _invoke_gemini_once(
     return LlmChannelAdviceOutput.model_validate_json(output_text)
 
 
+def _ground_live_advisory_output(
+    parsed: LlmChannelAdviceOutput,
+    req: ChannelAdviceRequest,
+) -> LlmChannelAdviceOutput:
+    """Deterministically ground fixed S14 fees, MS3-03A rule, HKD fit flags, evidence labels & QR/AML depth."""
+    canonical_vpbank = {item.productId: item for item in _build_deterministic_vpbank_alternatives(req)}
+    llm_by_id = {item.productId: item for item in parsed.vpbank_alternatives}
+
+    is_household = req.isHousehold
+    has_web = any(c.channelCode.upper() == "WEB" for c in req.channelBreakdown)
+    pos_gmv = sum(c.gmvVnd for c in req.channelBreakdown if c.channelCode.upper() == "POS")
+    hkd_low_pos = is_household and pos_gmv < 60_000_000
+
+    grounded_vpbank: list[VpbankAlternativeItem] = []
+    for prod_id in ("MerchantQR", "EcomPay", "SmartPOS", "SoftPOS"):
+        base = canonical_vpbank[prod_id]
+        llm_item = llm_by_id.get(prod_id)
+        if llm_item is None:
+            grounded_vpbank.append(base)
+            continue
+
+        fit = llm_item.fitForMerchant
+        comparison = llm_item.comparisonVi.strip()
+        if hkd_low_pos:
+            if prod_id in ("MerchantQR", "SoftPOS"):
+                fit = True
+            elif prod_id == "SmartPOS":
+                fit = False
+                if "60" not in comparison and "200.000" not in comparison:
+                    comparison = (
+                        f"{comparison} Lưu ý: doanh số POS hiện tại ({_format_vnd(pos_gmv)}) dưới ngưỡng miễn 60.000.000đ/tháng "
+                        "nên phí thuê máy 200.000đ/tháng chưa kinh tế so với SoftPOS (50.000đ/tháng)."
+                    ).strip()
+            elif prod_id == "EcomPay" and not has_web:
+                fit = False
+                comparison = base.comparisonVi
+
+        if prod_id == "EcomPay" and fit:
+            comp_lower = comparison.lower()
+            if "700.000" not in comp_lower or "thẻ quốc tế" not in comp_lower or "0đ/tháng" not in comp_lower:
+                comparison = (
+                    f"{comparison} Cổng nội địa miễn phí duy trì (0đ/tháng + 1.500đ/GD); "
+                    "theo quy tắc MS3-03A chỉ nên bật cổng quốc tế (700.000đ/MID/tháng) khi merchant có đủ doanh số thẻ quốc tế."
+                ).strip()
+
+        assumption_notes = llm_item.assumptionNotes.strip()
+        if "[assumption]" not in assumption_notes.lower() or "01/08/2026" in assumption_notes:
+            assumption_notes = base.assumptionNotes
+
+        grounded_vpbank.append(
+            VpbankAlternativeItem(
+                productId=prod_id,
+                productName=base.productName,
+                fitForMerchant=fit,
+                publicFee20260801=base.publicFee20260801,
+                assumptionNotes=assumption_notes,
+                comparisonVi=comparison,
+            )
+        )
+
+    # Ground QR_BANK_TRANSFER rail to guarantee fake-bill, unmatched mapping & AML non-sales depth
+    non_sales_pct = req.salesVsNonSales.nonSalesSharePercent
+    aml_count = req.salesVsNonSales.amlSignalCount or req.rmRiskSignals.amlSignalCount
+    cap_inj = req.salesVsNonSales.nonSalesCapitalInjectionVnd
+
+    grounded_rails: list[PaymentRailRiskItem] = []
+    for rail in parsed.three_payment_rails_risk:
+        analysis = rail.analysisVi.strip()
+        if rail.railCode == "QR_BANK_TRANSFER":
+            lower_a = analysis.lower()
+            additions: list[str] = []
+            if "giả bill" not in lower_a and "chỉnh sửa ảnh" not in lower_a:
+                additions.append(
+                    "QR tĩnh tiềm ẩn rủi ro giả bill / chỉnh sửa ảnh chuyển khoản và lỗi không khớp mã đơn (unmatched mapping), "
+                    "là lý do chính nên nâng cấp lên VPBank MerchantQR động theo đơn."
+                )
+            elif "unmatched" not in lower_a and "không khớp" not in lower_a:
+                additions.append("Cần kiểm soát lỗi không khớp mã đơn (unmatched mapping) khi đối soát chuyển khoản thường.")
+
+            if (aml_count > 0 or cap_inj > 0) and (
+                "verified revenue" not in lower_a
+                or "xác minh nguồn" not in lower_a
+                or "không tự kết luận rửa tiền" not in lower_a
+            ):
+                additions.append(
+                    f"Cảnh báo AML non-sales: dòng phi doanh thu chiếm {non_sales_pct:.2f}% sao kê "
+                    f"(gồm {_format_vnd(cap_inj)} góp vốn ngoài bán hàng); bắt buộc tách khỏi Doanh thu Xác thực (Verified Revenue) "
+                    "và gắn cờ xác minh nguồn cho bộ phận tuân thủ ngân hàng (Agent không tự kết luận rửa tiền)."
+                )
+            if additions:
+                analysis = f"{analysis} {' '.join(additions)}".strip()
+        grounded_rails.append(rail.model_copy(update={"analysisVi": analysis}))
+
+    # Ground data_gaps_and_assumptions: strictly separate S14 01/08/2026 [Vietnam Market Evidence] vs [Assumption]
+    cleaned_gaps: list[str] = []
+    for gap in parsed.data_gaps_and_assumptions:
+        gap_lower = gap.lower()
+        if "01/08/2026" in gap_lower and "[assumption]" in gap_lower and "vietnam market evidence" not in gap_lower:
+            continue
+        cleaned_gaps.append(gap)
+
+    canonical_vpbank_gap = (
+        "Biểu phí công khai VPBank hiệu lực 01/08/2026 thuộc [Vietnam Market Evidence — S14]; "
+        "riêng SLA quyết toán T+N, định dạng file/API đối soát và phạm vi miễn 'Zero Fee' SME 2026 chưa công bố → [Assumption]."
+    )
+    canonical_competitor_gap = (
+        "Biểu phí merchant chính thức của ví/cổng ngoài (MoMo, VNPay, OnePay): [Không công bố — theo hợp đồng], "
+        "không dùng số sandbox để suy ra phí thật."
+    )
+    if not any("vietnam market evidence" in g.lower() and "[assumption]" in g.lower() for g in cleaned_gaps):
+        cleaned_gaps.insert(0, canonical_vpbank_gap)
+    if not any("không công bố" in g.lower() for g in cleaned_gaps):
+        cleaned_gaps.append(canonical_competitor_gap)
+
+    return parsed.model_copy(
+        update={
+            "three_payment_rails_risk": grounded_rails,
+            "vpbank_alternatives": grounded_vpbank,
+            "data_gaps_and_assumptions": cleaned_gaps,
+        }
+    )
+
+
 def advise_channels(req: ChannelAdviceRequest, use_cache: bool = True) -> ChannelAdviceResponse:
     """Branch 2 (PRO): Channel Advisory + VPBank Alternative §6.3 + 5 Guardrails."""
     # Fail-closed Zero-PII check before anything else
@@ -449,6 +572,8 @@ def advise_channels(req: ChannelAdviceRequest, use_cache: bool = True) -> Channe
                 timeout_seconds=timeout_s,
             )
             validate_llm_advisory_output(parsed, safe_req)
+            parsed = _ground_live_advisory_output(parsed, safe_req)
+            assert_zero_pii(parsed.model_dump())
             elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
             response = ChannelAdviceResponse(
                 merchantId=safe_req.merchantId,
@@ -475,12 +600,13 @@ def advise_channels(req: ChannelAdviceRequest, use_cache: bool = True) -> Channe
             break
         except ValueError as exc:
             # Guardrail or schema validation failure — log Zero-PII reason and fall back deterministically
+            safe_reason = str(mask_pii(str(exc)))[:120]
             logger.warning(
                 "Branch2 validation failure on %s for %s: %s (%s)",
                 model_name,
                 safe_req.merchantId,
                 type(exc).__name__,
-                str(exc)[:120],
+                safe_reason,
             )
             break
         except Exception as exc:

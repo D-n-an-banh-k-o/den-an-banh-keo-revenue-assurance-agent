@@ -146,7 +146,7 @@ def main() -> None:
         "- **Role phụ trách:** DEV 2 (`@VietHoan225`)",
         "- **Ticket & Milestone:** `MS3-05` (Issue `#30`)",
         "- **Endpoint:** `POST /internal/channel-advice` (`ai/app/advisory_service.py` + `ai/app/guardrails.py`)",
-        "- **Model tầng PRO:** `gemini-4-hydrogen` (`store=False`, `retry_options={\"attempts\": 1}`, timeout `60s`, bounded LRU cache `(merchantId, \"channel_advisory\", ...)` không cache fallback)",
+        "- **Model tầng PRO & Cơ chế Tiering chống treo Demo:** Ưu tiên gọi `gemini-4-hydrogen` (`store=False`, `retry_options={\"attempts\": 1}`, timeout `60s`); khi `gemini-4-hydrogen` gặp transient error (`503`/`429`) sẽ tự động chuyển tầng sang `gemini-3.5-flash-lite` (timeout `30s`) để giữ live LLM + deterministic grounding S14, và chỉ rơi về `deterministic-fallback` (không cache) khi cả 2 tầng đều lỗi. Bounded LRU cache theo `(merchantId, \"channel_advisory\", asOfDate, ...)`.",
         "- **Kiểm chứng Zero-PII:** `mask_pii()` + `assert_zero_pii()` fail-closed 0% PII trên toàn bộ Input & Output.",
         "",
         "---",

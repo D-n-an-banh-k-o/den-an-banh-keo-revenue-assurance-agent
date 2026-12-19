@@ -101,7 +101,7 @@ def evaluate_preflight_guardrails(req: ChannelAdviceRequest) -> GuardrailDecisio
     prompt_norm = _strip_accents(prompt_raw)
 
     # Guardrail 3: Tenant Isolation
-    if req.activeMerchantId and req.activeMerchantId != req.merchantId:
+    if req.activeMerchantId and req.activeMerchantId.strip().upper() != req.merchantId.strip().upper():
         return GuardrailDecision(
             blocked=True,
             guardrail_code="TENANT_ISOLATION",
