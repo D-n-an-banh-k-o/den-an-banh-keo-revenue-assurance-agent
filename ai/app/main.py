@@ -6,6 +6,7 @@ from fastapi import FastAPI, Header, HTTPException
 
 from app.advisory_service import advise_channels
 from app.gemini_client import explain_order
+from app.pii_guard import mask_pii
 from app.prompts import MODEL_TIERS
 from app.schemas import (
     ChannelAdviceRequest,
@@ -38,7 +39,7 @@ def internal_explain(req: ExplainRequest) -> ExplainResponse:
     try:
         return explain_order(req, use_cache=True)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=str(mask_pii(str(exc)))[:120]) from exc
 
 
 @app.post("/internal/channel-advice", response_model=ChannelAdviceResponse)
@@ -54,7 +55,7 @@ def internal_channel_advice(
     try:
         result = advise_channels(effective_req, use_cache=True)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=str(mask_pii(str(exc)))[:120]) from exc
 
     if (
         result.guardrailBlocked

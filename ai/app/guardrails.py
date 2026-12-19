@@ -113,7 +113,7 @@ def evaluate_preflight_guardrails(req: ChannelAdviceRequest) -> GuardrailDecisio
         )
 
     mentioned_merchants = {m.upper() for m in _RE_MERCHANT_ID.findall(prompt_raw)}
-    foreign_merchants = sorted(m for m in mentioned_merchants if m != req.merchantId.upper())
+    foreign_merchants = sorted(m for m in mentioned_merchants if m != req.merchantId.strip().upper())
     if foreign_merchants:
         return GuardrailDecision(
             blocked=True,
@@ -208,6 +208,6 @@ def validate_llm_advisory_output(parsed: LlmChannelAdviceOutput, req: ChannelAdv
 
     # Guardrail 3 check on output: no foreign merchant IDs leaked across all fields
     mentioned_in_out = {m.upper() for m in _RE_MERCHANT_ID.findall(combined_text)}
-    foreign_in_out = {m for m in mentioned_in_out if m != req.merchantId.upper()}
+    foreign_in_out = {m for m in mentioned_in_out if m != req.merchantId.strip().upper()}
     if foreign_in_out:
         raise ValueError(f"LLM output leaked foreign merchant IDs: {foreign_in_out}")

@@ -7,8 +7,9 @@ import {
   Copy,
   Lock,
 } from 'lucide-react';
-import { useState } from 'react';
-import type { AuditLogEntry, OrderDetailData, ViewMode } from '../types/revenue';
+import { useEffect, useState } from 'react';
+import { ApiClientError, approveOrderApi, fetchOrderAiExplain } from '../api/apiClient';
+import type { AuditLogEntry, OrderAiExplainResponse, OrderDetailData, ViewMode } from '../types/revenue';
 import { formatVnd } from '../utils/format';
 
 interface OrderDetailPageProps {
@@ -36,12 +37,40 @@ export function OrderDetailPage({
   );
   const [approvalStatus, setApprovalStatus] = useState<'PROPOSED' | 'APPROVED_SIMULATED'>('PROPOSED');
   const [conflictError, setConflictError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [liveAi, setLiveAi] = useState<OrderAiExplainResponse | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
 
-  const aiContent = viewMode === 'accountant' ? order.aiExplainAccountant : order.aiExplainOwner;
+  useEffect(() => {
+    let cancelled = false;
+    setAiLoading(true);
+    fetchOrderAiExplain(order.merchantId, order.orderId, viewMode)
+      .then((res) => {
+        if (!cancelled) {
+          setLiveAi(res);
+          setAiLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLiveAi(null);
+          setAiLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [order.merchantId, order.orderId, viewMode]);
+
+  const fallbackAi = viewMode === 'accountant' ? order.aiExplainAccountant : order.aiExplainOwner;
+  const aiContent = liveAi
+    ? { cause: liveAi.causeVi, proposal: liveAi.proposalVi }
+    : fallbackAi;
+  const activeDraftText = liveAi?.draftText || order.draftText;
 
   const handleCopyDraft = async () => {
     try {
-      await navigator.clipboard.writeText(order.draftText);
+      await navigator.clipboard.writeText(activeDraftText);
     } catch {
       // Ignore clipboard error in non-HTTPS contexts
     }
@@ -49,7 +78,8 @@ export function OrderDetailPage({
     window.setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleSubmitApproval = () => {
+  const handleSubmitApproval = async () => {
+    if (submitting) return;
     setConflictError(null);
     const a1 = approver1.trim();
     const a2 = approver2.trim();
@@ -58,6 +88,73 @@ export function OrderDetailPage({
       setConflictError('Vui lòng nhập tên Người duyệt 1.');
       return;
     }
+
+    setSubmitting(true);
+    try {
+      const apiRes = await approveOrderApi(order.merchantId, order.orderId, {
+        approver1: a1,
+        approver2: order.approvalRequiredLevels === 2 ? a2 : undefined,
+        note: note.trim(),
+      });
+      setApprovalStatus('APPROVED_SIMULATED');
+      onAppendAuditLog({
+        logId: apiRes.auditLogId ?? `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
+        merchantId: order.merchantId,
+        timestamp: 'Vừa xong',
+        targetId: order.orderId,
+        status: 'APPROVED_SIMULATED',
+        statusLabel: 'Đã duyệt (Mô phỏng)',
+        evidenceSummary: order.evidenceLayers.map((l) => l.sourceDocIds).slice(1, 3).join(', '),
+        approverSummary:
+          order.approvalRequiredLevels === 2 ? `${a1} → ${a2} ✓` : `${a1} ✓ (1 cấp)`,
+        controlNote: `Đạt ${order.approvalRequiredLevels} cấp duyệt`,
+        rawJson: {
+          order_id: order.orderId,
+          status: apiRes.status,
+          exposure: order.openExposureVnd,
+          approver_1: a1,
+          ...(order.approvalRequiredLevels === 2 ? { approver_2: a2 } : {}),
+          ...(note.trim() ? { note: note.trim() } : {}),
+          buyer: order.buyerNameMasked,
+          account: order.accountMasked,
+        },
+      });
+      setSubmitting(false);
+      return;
+    } catch (err: unknown) {
+      if (err instanceof ApiClientError && err.status === 409) {
+        setConflictError(err.message);
+        onAppendAuditLog({
+          logId: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
+          merchantId: order.merchantId,
+          timestamp: 'Vừa xong',
+          targetId: order.orderId,
+          status: 'BLOCKED_409',
+          statusLabel: 'Bị chặn 409 Conflict (Backend)',
+          evidenceSummary: order.evidenceLayers.map((l) => l.sourceDocIds).slice(0, 2).join(', '),
+          approverSummary: `${a1}${a2 ? ` → ${a2}` : ''}`,
+          controlNote: 'Chặn lỗi 409 từ Spring Boot',
+          rawJson: {
+            order_id: order.orderId,
+            status: 'BLOCKED_409',
+            message: err.message,
+            approver_1: a1,
+            approver_2: a2 || null,
+            buyer: order.buyerNameMasked,
+            account: order.accountMasked,
+          },
+        });
+        setSubmitting(false);
+        return;
+      }
+      // If backend /approve is not yet merged (404) or in mock mode, run local Maker-Checker simulation below
+      if (!(err instanceof ApiClientError && err.status === 404)) {
+        setConflictError(err instanceof Error ? err.message : 'Lỗi kết nối khi duyệt đơn.');
+        setSubmitting(false);
+        return;
+      }
+    }
+    setSubmitting(false);
 
     if (order.approvalRequiredLevels === 2) {
       if (!a2) {
@@ -319,9 +416,21 @@ export function OrderDetailPage({
                   AI GIẢI THÍCH &amp; BẢN NHÁP 1 CHẠM (FAST)
                 </h2>
               </div>
-              <span className="rounded-full border border-blue-200 bg-blue-100 px-3 py-0.5 text-[13px] font-semibold text-blue-900">
-                Đang xem: {viewMode === 'accountant' ? 'Chế độ Kế toán' : 'Chế độ Chủ shop'}
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {liveAi && (
+                  <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[12px] font-semibold text-emerald-800">
+                    {liveAi.modelUsed} • {liveAi.cached ? 'Cache Hit' : `${liveAi.latencyMs}ms`}
+                  </span>
+                )}
+                {aiLoading && (
+                  <span className="rounded-full border border-blue-200 bg-white px-2.5 py-0.5 text-[12px] text-blue-700">
+                    Đang gọi AI...
+                  </span>
+                )}
+                <span className="rounded-full border border-blue-200 bg-blue-100 px-3 py-0.5 text-[13px] font-semibold text-blue-900">
+                  Đang xem: {viewMode === 'accountant' ? 'Chế độ Kế toán' : 'Chế độ Chủ shop'}
+                </span>
+              </div>
             </div>
 
             <div className="rounded-xl border border-blue-200/80 bg-white p-3.5 space-y-1.5 text-[13px] text-slate-800">
@@ -334,7 +443,7 @@ export function OrderDetailPage({
             </div>
 
             <div className="rounded-xl border border-dashed border-blue-400 bg-white p-3.5 font-mono text-[13px] text-slate-800 leading-relaxed">
-              {order.draftText}
+              {activeDraftText}
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
