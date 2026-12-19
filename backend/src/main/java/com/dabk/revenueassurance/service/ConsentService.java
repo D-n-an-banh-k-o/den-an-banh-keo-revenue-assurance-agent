@@ -69,7 +69,8 @@ public class ConsentService {
         }
 
         boolean granted = request.granted();
-        String signer = request.consentedBy() == null ? "" : request.consentedBy().strip().replaceAll("\\s+", " ");
+        String rawSigner = request.consentedBy() == null ? "" : request.consentedBy().strip().replaceAll("\\s+", " ");
+        String signer = rawSigner.isEmpty() ? "" : piiMasker.maskFreeText(rawSigner);
         String purpose = (request.purpose() == null || request.purpose().isBlank())
                 ? DEFAULT_PURPOSE
                 : piiMasker.maskFreeText(request.purpose().strip());
@@ -161,8 +162,10 @@ public class ConsentService {
                 salesSummary.salesBankInflowVnd(),
                 salesSummary.nonSalesTotalAbsoluteVnd(),
                 salesSummary.nonSalesCapitalInjectionVnd(),
+                dashboard.kpi().customerMoneyExposureVnd(),
                 salesSummary.salesOrdersCount(),
                 dashboard.kpi().matchRate(),
+                dashboard.kpi().settledMatchRate(),
                 PiiMasker.ACCOUNT_MASKED,
                 true
         );

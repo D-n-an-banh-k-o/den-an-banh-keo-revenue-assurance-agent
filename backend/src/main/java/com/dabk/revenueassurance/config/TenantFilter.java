@@ -49,7 +49,10 @@ public class TenantFilter extends OncePerRequestFilter {
         }
 
         String rawUri = request.getRequestURI();
-        if (rawUri == null || !rawUri.startsWith("/api/merchants")) {
+        String servletPath = request.getServletPath();
+        boolean isApiPath = (rawUri != null && rawUri.startsWith("/api"))
+                || (servletPath != null && servletPath.startsWith("/api"));
+        if (!isApiPath) {
             filterChain.doFilter(request, response);
             return;
         }
@@ -57,7 +60,8 @@ public class TenantFilter extends OncePerRequestFilter {
         String rawHeader = request.getHeader(ACTIVE_MERCHANT_HEADER);
         String activeMerchantId = rawHeader == null ? "" : rawHeader.strip();
 
-        if (containsPathBypassAttempt(rawUri)) {
+        if ((rawUri != null && containsPathBypassAttempt(rawUri))
+                || (servletPath != null && containsPathBypassAttempt(servletPath))) {
             writeForbidden(
                     response,
                     activeMerchantId,
@@ -67,10 +71,32 @@ public class TenantFilter extends OncePerRequestFilter {
             return;
         }
 
-        Matcher matcher = MERCHANT_PATH_PATTERN.matcher(rawUri);
+        String effectiveUri = (rawUri != null && rawUri.startsWith("/api/merchants"))
+                ? rawUri
+                : (servletPath != null && servletPath.startsWith("/api/merchants") ? servletPath : null);
+        if (effectiveUri == null) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
+        Matcher matcher = MERCHANT_PATH_PATTERN.matcher(effectiveUri);
         if (!matcher.matches()) {
             filterChain.doFilter(request, response);
             return;
+        }
+
+        // Cross-check servletPath if both look like /api/merchants/{id} to guard against normalization drift
+        if (servletPath != null && servletPath.startsWith("/api/merchants")) {
+            Matcher servletMatcher = MERCHANT_PATH_PATTERN.matcher(servletPath);
+            if (!servletMatcher.matches() || !servletMatcher.group(1).equals(matcher.group(1))) {
+                writeForbidden(
+                        response,
+                        activeMerchantId,
+                        "INVALID_PATH",
+                        "403 Forbidden: Đường dẫn truy vấn merchant không đồng nhất hoặc có dấu hiệu vượt kiểm soát tenant."
+                );
+                return;
+            }
         }
 
         String requestedMerchantId;
@@ -106,11 +132,22 @@ public class TenantFilter extends OncePerRequestFilter {
         if (lower.contains("..")
                 || lower.contains("//")
                 || lower.contains(";")
+                || lower.contains("%2e")
                 || lower.contains("%2f")
                 || lower.contains("%5c")
+                || lower.contains("%25")
                 || lower.contains("\\")
                 || lower.contains("%00")) {
             return true;
+        }
+        // Reject percent-encoding inside the /api/<resource> prefix (e.g. /api/%6derchants/...)
+        if (lower.startsWith("/api/")) {
+            String afterApi = lower.substring("/api/".length());
+            int nextSlash = afterApi.indexOf('/');
+            String firstSegment = nextSlash >= 0 ? afterApi.substring(0, nextSlash) : afterApi;
+            if (firstSegment.contains("%")) {
+                return true;
+            }
         }
         // Reject malformed percent-encoding (e.g. %ZZ or trailing %)
         for (int i = 0; i < rawUri.length(); i++) {

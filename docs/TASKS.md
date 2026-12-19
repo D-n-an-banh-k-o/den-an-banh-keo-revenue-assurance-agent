@@ -70,6 +70,21 @@
   - [x] Polish `OrderEvidenceService.java` (ghép `PAY-...` vào Layer 2 COD, phrasing HKD `Chủ hộ & Đồng chủ hộ / Kế toán dịch vụ`) & `MerchantKpiService.java` (`grossOpenExposureVnd`, `periodAdjustmentsVnd`, `settledMatchRate`).
   - [x] `SecurityGuardTest.java` & cập nhật `KpiAndEvidenceApiTest.java` (`assertZeroPii` cho `/orders/{orderId}` + `payer_name`/`bank_account_name`), xuất `DABK-Workspace/returns/ms4/security-api-test-log.md` (19/19 JUnit 5 PASS).
 
+### Bước 2C — Kế hoạch vá Review PR `#8` & PR `#40` (`MS4-01`, Hoàn tất local — 20/20 PASS)
+- **Phân tích nhận xét từ `@martlnz`:** `PR #8` (nhánh `security_controls`) và `PR #40` (`tran_quang_minh`) đang `REQUEST CHANGES` với **1 🔴 BLOCKER**, **5 🟡 IMPORTANT**, **3 🟢 POLISH** và **2 mục đồng bộ test log**.
+- **Kế hoạch sửa trên `security_controls` (`PR #8`):**
+  - [x] **`TenantFilter.java` (`🔴 BLOCKER`):** Kiểm tra `containsPathBypassAttempt(rawUri)` trên toàn bộ `/api...` **trước** khi early-return; bổ sung `lower.contains("%2e")`, `%25` và phát hiện `%` ở prefix `/api/<resource>`; kiểm tra song song `rawUri` và `request.getServletPath()`.
+  - [x] **`ApprovalGuardService.java` & `AppStateRepository.java` (`🟡 IMPORTANT` + `🟢 POLISH`):**
+    1. `rejectApproval()`: khóa terminal states (`APPROVED_SIMULATED` / `REJECTED`) bằng `409 Conflict` (`MAKER_CHECKER_CONFLICT_409`) kèm `@Transactional(noRollbackFor = ApprovalConflictException.class)` & ghi `BLOCKED_409`.
+    2. `recordBlocked409Audit()`: truyền đúng `statusAfter` thực tế (`"IN_TRANSIT"`, `"NONE"`, `existing.status()`, `"APPROVED_SIMULATED"` hoặc `"PROPOSED"`).
+    3. Optimistic locking & chống duyệt lặp: `updateApprovalRequest(..., expectedStatus, ...)` kiểm tra `AND status = ?` (`updated == 0` → `409`); `approveOrder()` & `createProposal()` kiểm tra `findLatestApprovalByOrder()` để chặn `409` nếu đơn đã `APPROVED_SIMULATED`; whitelist `actionType` (`ALLOWED_PROPOSE_ACTION_TYPES`).
+    4. Polish: `Normalizer.normalize(..., Form.NFC)` trong `normalizeName()`, lọc `piiMasker.maskFreeText()` lên `approver1`/`approver2`/`consentedBy`, và bỏ dead case `CROSS_TENANT_BLOCKED_403` ở `resolveStatusLabel()`.
+  - [x] **`ConsentUpdateRequestDto.java`, `VerifiedRevenueResponseDto.java` & `ConsentService.java` (`🟡 IMPORTANT`):** Thêm `@JsonAlias({"consentGranted", "consent_granted"})` cho `granted`; bổ sung `customerMoneyExposureVnd` và `settledMatchRate` vào `VerifiedRevenueResponseDto` & `ConsentService.getVerifiedRevenue()`.
+  - [x] **`OrderEvidenceService.java` (`🟢 POLISH`):** Truyền `isHousehold` vào `buildApprovalDescription(c, isHousehold)` để hiển thị phrasing `"Chủ hộ & Đồng chủ hộ / Kế toán dịch vụ"` cho đơn HKD 2 cấp.
+  - [x] **`SecurityGuardTest.java`:** Tách test riêng `blocksPrefixEncodingAndNormalizationBypassInTenantFilter()` (4/4 test trong `SecurityGuardTest`, tổng **20/20 JUnit 5 PASS**), test `rejectApproval` terminal `409`, duyệt lặp `409`, `actionType` whitelist, NFC/NFD Unicode, `consentGranted` alias, và `customerMoneyExposureVnd`/`settledMatchRate`.
+- **Cập nhật `DABK-Workspace/returns/ms4/security-api-test-log.md` (`PR #40`):**
+  - [x] Chạy lại JAR server + `.\mvnw.cmd test`, bổ sung log 4 ca bypass `TenantFilter` trên Tomcat thực tế (tất cả `403 TENANT_ISOLATION_403`), đồng bộ payload `POST /consent` (`granted` / `consentGranted`) và cập nhật **20/20 JUnit 5 PASS**.
+
 ## Giai đoạn 3: AI Service & PII Guard (`ai/` — DEV 2 / Integration)
 - [ ] Khởi tạo FastAPI (`ai/app/main.py`, `requirements.txt`) lắng nghe `:8001` cho `/internal/explain`, `/internal/channel-advice`, `/health`.
 - [ ] Cài đặt `pii_guard.py` (fail-closed regex SĐT VN, Email, CCCD, STK 8–16 số).

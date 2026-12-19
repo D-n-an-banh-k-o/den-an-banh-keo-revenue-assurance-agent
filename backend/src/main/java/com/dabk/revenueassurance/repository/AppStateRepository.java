@@ -76,9 +76,10 @@ public class AppStateRepository {
                 .update();
     }
 
-    public void updateApprovalRequest(
+    public int updateApprovalRequest(
             String requestId,
             String merchantId,
+            String expectedStatus,
             String status,
             String approver1,
             String approver2,
@@ -87,10 +88,10 @@ public class AppStateRepository {
         String sql = """
                 UPDATE approval_requests
                    SET status = ?, approver_1 = ?, approver_2 = ?, note = ?, updated_at = ?
-                 WHERE request_id = ? AND merchant_id = ?
+                 WHERE request_id = ? AND merchant_id = ? AND status = ?
                 """;
-        appJdbc.sql(sql)
-                .params(status, approver1, approver2, note, updatedAt, requestId, merchantId)
+        return appJdbc.sql(sql)
+                .params(status, approver1, approver2, note, updatedAt, requestId, merchantId, expectedStatus)
                 .update();
     }
 
@@ -336,7 +337,6 @@ public class AppStateRepository {
             case "PROPOSED" -> "Đề xuất (Chờ duyệt)";
             case "REJECTED" -> "Đã từ chối";
             case "BLOCKED_409" -> "Bị chặn (409)";
-            case "CROSS_TENANT_BLOCKED_403" -> "Bị chặn truy cập chéo (403)";
             case "CONSENT_GRANTED" -> "Đã cấp quyền Consent";
             case "CONSENT_REVOKED" -> "Đã rút lại Consent";
             case "AI_DRAFT" -> "AI tạo bản nháp";

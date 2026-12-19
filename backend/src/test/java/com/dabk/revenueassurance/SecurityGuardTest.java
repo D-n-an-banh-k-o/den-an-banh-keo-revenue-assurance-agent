@@ -13,7 +13,9 @@ import com.dabk.revenueassurance.config.TenantFilter;
 import com.dabk.revenueassurance.security.PiiMasker;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -24,12 +26,22 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 @SpringBootTest
 @AutoConfigureMockMvc
 class SecurityGuardTest {
+
+    @TempDir
+    static Path tempDir;
+
+    @DynamicPropertySource
+    static void overrideAppStateDb(DynamicPropertyRegistry registry) {
+        registry.add("app.app-state-db-path", () -> tempDir.resolve("security-guard-app-state.sqlite").toString());
+    }
 
     @Autowired
     private MockMvc mockMvc;
@@ -83,7 +95,8 @@ class SecurityGuardTest {
                 "/api/merchants/MCH-018//dashboard",
                 "/api/merchants/MCH-018;foo=bar/dashboard",
                 "/api/merchants/MCH-018%2fMCH-011/dashboard",
-                "/api/merchants/MCH-018%5cMCH-011/dashboard"
+                "/api/merchants/MCH-018%5cMCH-011/dashboard",
+                "/api/merchants/MCH-018/%2e%2e/MCH-011/dashboard"
         }) {
             mockMvc.perform(get("/api/merchants/MCH-018/dashboard")
                             .with(req -> {
@@ -111,6 +124,44 @@ class SecurityGuardTest {
     }
 
     @Test
+    void blocksPrefixEncodingAndNormalizationBypassInTenantFilter() throws Exception {
+        // Prefix encoding & obfuscation bypasses BEFORE /api/merchants (PR #8 BLOCKER)
+        for (String prefixBypassUri : new String[]{
+                "/api/%6derchants/MCH-011/dashboard",
+                "/api//merchants/MCH-011/dashboard",
+                "/api;x=1/merchants/MCH-011/dashboard"
+        }) {
+            // Without X-Active-Merchant-Id header
+            mockMvc.perform(get("/api/merchants/MCH-011/dashboard")
+                            .with(req -> {
+                                req.setRequestURI(prefixBypassUri);
+                                return req;
+                            }))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("TENANT_ISOLATION_403"));
+
+            // Even with matching header, obfuscated URI MUST be blocked
+            mockMvc.perform(get("/api/merchants/MCH-011/dashboard")
+                            .with(req -> {
+                                req.setRequestURI(prefixBypassUri);
+                                return req;
+                            })
+                            .header("X-Active-Merchant-Id", "MCH-011"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("TENANT_ISOLATION_403"));
+        }
+
+        // ServletPath normalization drift guard (servletPath decoded while requestURI obfuscated)
+        MockHttpServletRequest decodedServletReq = new MockHttpServletRequest("GET", "/api/%6derchants/MCH-011/dashboard");
+        decodedServletReq.setServletPath("/api/merchants/MCH-011/dashboard");
+        MockHttpServletResponse decodedServletRes = new MockHttpServletResponse();
+        tenantFilter.doFilter(decodedServletReq, decodedServletRes, new MockFilterChain());
+        assertThat(decodedServletRes.getStatus()).isEqualTo(403);
+        assertThat(objectMapper.readTree(decodedServletRes.getContentAsString()).get("code").asText())
+                .isEqualTo("TENANT_ISOLATION_403");
+    }
+
+    @Test
     void enforcesMakerChecker409AndInTransitLockAndMultiStepStateMachine() throws Exception {
         // EC-01: Approving IN_TRANSIT order (ORD-02186) MUST return 409 and NOT create approval_requests
         long beforeCount = appJdbc.sql("SELECT COUNT(*) FROM approval_requests WHERE order_id = 'ORD-02186'")
@@ -128,6 +179,17 @@ class SecurityGuardTest {
                 .query(Long.class).single();
         assertThat(afterCount).isEqualTo(beforeCount);
 
+        // Verify BLOCKED_409 audit for IN_TRANSIT records statusAfter=IN_TRANSIT (not PROPOSED)
+        MvcResult inTransitAuditRes = mockMvc.perform(get("/api/merchants/MCH-018/audit-logs")
+                        .param("status", "BLOCKED_409")
+                        .param("q", "ORD-02186")
+                        .header("X-Active-Merchant-Id", "MCH-018"))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode inTransitLogs = objectMapper.readTree(inTransitAuditRes.getResponse().getContentAsString());
+        assertThat(inTransitLogs.size()).isGreaterThanOrEqualTo(1);
+        assertThat(inTransitLogs.get(0).get("statusAfter").asText()).isEqualTo("IN_TRANSIT");
+
         // 1-level approval (ORD-00047, 418.460 <= 1tr, changesBooks=false) -> APPROVED_SIMULATED
         mockMvc.perform(post("/api/merchants/MCH-018/orders/ORD-00047/approve")
                         .header("X-Active-Merchant-Id", "MCH-018")
@@ -140,7 +202,27 @@ class SecurityGuardTest {
                 .andExpect(jsonPath("$.status").value("APPROVED_SIMULATED"))
                 .andExpect(jsonPath("$.note").value("Nhắc J&T thanh toán; liên hệ " + PiiMasker.PHONE_MASKED));
 
-        // EC-02.1: Duplicate normalized approver names on ORD-00373 -> 409 + BLOCKED_409 audit log
+        // Repeat approveOrder on already APPROVED_SIMULATED order -> 409
+        mockMvc.perform(post("/api/merchants/MCH-018/orders/ORD-00047/approve")
+                        .header("X-Active-Merchant-Id", "MCH-018")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"approver1":"Nguyễn Minh A"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MAKER_CHECKER_CONFLICT_409"));
+
+        // Non-whitelisted actionType violating Propose-Only -> 400 Bad Request
+        mockMvc.perform(post("/api/merchants/MCH-011/orders/ORD-00373/approve")
+                        .header("X-Active-Merchant-Id", "MCH-011")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"approver1":"Nguyễn Minh A","approver2":"Trần Thị B","actionType":"EXECUTE_BANK_TRANSFER"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST_400"));
+
+        // EC-02.1: Duplicate normalized approver names (including NFC vs NFD Unicode) -> 409 + BLOCKED_409
         mockMvc.perform(post("/api/merchants/MCH-011/orders/ORD-00373/approve")
                         .header("X-Active-Merchant-Id", "MCH-011")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -149,6 +231,13 @@ class SecurityGuardTest {
                                 """))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.code").value("MAKER_CHECKER_CONFLICT_409"));
+
+        mockMvc.perform(post("/api/merchants/MCH-011/orders/ORD-00373/approve")
+                        .header("X-Active-Merchant-Id", "MCH-011")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"approver1\":\"Nguyễn Minh A\",\"approver2\":\"Nguyê\\u0303n Minh A\"}"))
+                .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("MAKER_CHECKER_CONFLICT_409"));
 
         // EC-02.2: Missing approver2 on ORD-00373 -> 409 + BLOCKED_409 audit log
@@ -246,6 +335,23 @@ class SecurityGuardTest {
                 .andExpect(jsonPath("$.status").value("APPROVED_SIMULATED"))
                 .andExpect(jsonPath("$.approver1").value("Nguyễn Minh A"))
                 .andExpect(jsonPath("$.approver2").value("Trần Thị B"));
+
+        // Terminal state lock on rejectApproval after APPROVED_SIMULATED -> 409
+        mockMvc.perform(post("/api/merchants/MCH-011/approvals/" + requestId + "/reject")
+                        .header("X-Active-Merchant-Id", "MCH-011")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"approverName":"Nguyễn Minh A","note":"Thử từ chối sau khi đã duyệt"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MAKER_CHECKER_CONFLICT_409"));
+
+        // HKD wording consistency on approvalDescription
+        mockMvc.perform(get("/api/merchants/MCH-002/orders/ORD-01386")
+                        .header("X-Active-Merchant-Id", "MCH-002"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.approvalDescription")
+                        .value(org.hamcrest.Matchers.containsString("Chủ hộ & Đồng chủ hộ / Kế toán dịch vụ")));
     }
 
     @Test
@@ -271,12 +377,12 @@ class SecurityGuardTest {
                                 """))
                 .andExpect(status().isBadRequest());
 
-        // Grant consent -> unlocks verified-revenue and logs CONSENT_GRANTED
+        // Grant consent using consentGranted alias -> unlocks verified-revenue and logs CONSENT_GRANTED
         mockMvc.perform(post("/api/merchants/MCH-015/consent")
                         .header("X-Active-Merchant-Id", "MCH-015")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"granted":true,"explicitConfirmed":true,"consentedBy":"Nguyễn Văn C"}
+                                {"consentGranted":true,"explicitConfirmed":true,"consentedBy":"Nguyễn Văn C"}
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.consentGranted").value(true))
@@ -288,9 +394,11 @@ class SecurityGuardTest {
                 .andExpect(jsonPath("$.merchantId").value("MCH-015"))
                 .andExpect(jsonPath("$.piiMasked").value(true))
                 .andExpect(jsonPath("$.accountMasked").value(PiiMasker.ACCOUNT_MASKED))
-                .andExpect(jsonPath("$.verifiedSalesGmvVnd").isNumber());
+                .andExpect(jsonPath("$.verifiedSalesGmvVnd").isNumber())
+                .andExpect(jsonPath("$.customerMoneyExposureVnd").isNumber())
+                .andExpect(jsonPath("$.settledMatchRate").isNumber());
 
-        // Revoke consent -> re-locks verified-revenue and logs CONSENT_REVOKED
+        // Revoke consent using granted -> re-locks verified-revenue and logs CONSENT_REVOKED
         mockMvc.perform(post("/api/merchants/MCH-015/consent")
                         .header("X-Active-Merchant-Id", "MCH-015")
                         .contentType(MediaType.APPLICATION_JSON)

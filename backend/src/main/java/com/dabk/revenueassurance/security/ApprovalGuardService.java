@@ -16,6 +16,7 @@ import com.dabk.revenueassurance.service.EvidenceBuilderSupport;
 import com.dabk.revenueassurance.service.ReconciliationSnapshotService;
 import com.dabk.revenueassurance.service.ReconciliationSnapshotService.Snapshot;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.text.Normalizer;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -23,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,6 +40,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class ApprovalGuardService {
 
     public static final long DUAL_APPROVAL_THRESHOLD_VND = 1_000_000L;
+    private static final Set<String> ALLOWED_PROPOSE_ACTION_TYPES = Set.of(
+            "PROPOSE_CLAIM_RECOVERY",
+            "PROPOSE_CUSTOMER_REFUND",
+            "PROPOSE_BOOK_ADJUSTMENT",
+            "PROPOSE_BANK_RECON_ADJUSTMENT",
+            "PROPOSE_CARRIER_DISPUTE"
+    );
 
     private final ReconciliationSnapshotService snapshotService;
     private final EvidenceBuilderSupport evidenceSupport;
@@ -71,18 +80,29 @@ public class ApprovalGuardService {
         EvidenceRecordsDto ev = evidenceSupport.buildEvidenceRecords(snapshot, c);
 
         if (!c.isException()) {
+            String statusAfter = c.rootCauseCode() == RootCauseCode.IN_TRANSIT ? "IN_TRANSIT" : "NONE";
             String code = c.rootCauseCode() == RootCauseCode.IN_TRANSIT
                     ? "IN_TRANSIT_LOCKED_409"
                     : "NO_ACTION_ORDER_409";
             String msg = c.rootCauseCode() == RootCauseCode.IN_TRANSIT
                     ? "HTTP 409 Conflict: Đơn " + orderId + " đang ở trạng thái IN_TRANSIT (chưa quá hạn), khóa tạo đề xuất và phê duyệt."
                     : "HTTP 409 Conflict: Đơn " + orderId + " đã khớp (NONE), không có ngoại lệ để phê duyệt.";
-            recordBlocked409Audit(merchantId, null, c, ev, null, null, code, msg);
+            recordBlocked409Audit(merchantId, null, c, ev, statusAfter, null, null, code, msg);
             throw new ApprovalConflictException(code, merchantId, orderId, 0, msg);
         }
 
         boolean changesBooks = isChangesBooks(c);
         int requiredLevels = computeRequiredLevels(c, changesBooks);
+
+        var latestOpt = appStateRepository.findLatestApprovalByOrder(merchantId, orderId);
+        if (latestOpt.isPresent() && "APPROVED_SIMULATED".equals(latestOpt.get().status())) {
+            String msg = "HTTP 409 Conflict: Đơn " + orderId + " đã được phê duyệt mô phỏng trước đó ("
+                    + latestOpt.get().requestId() + ").";
+            recordBlocked409Audit(merchantId, latestOpt.get().requestId(), c, ev, "APPROVED_SIMULATED",
+                    latestOpt.get().approver1(), latestOpt.get().approver2(), "MAKER_CHECKER_CONFLICT_409", msg);
+            throw new ApprovalConflictException("MAKER_CHECKER_CONFLICT_409", merchantId, orderId, requiredLevels, msg);
+        }
+
         String actionType = resolveActionType(c, request != null ? request.actionType() : null);
         String maskedNote = request != null && request.note() != null
                 ? piiMasker.maskFreeText(request.note().strip())
@@ -93,19 +113,19 @@ public class ApprovalGuardService {
 
         if (a1.isEmpty()) {
             String msg = "HTTP 409 Conflict: Thiếu tên Người duyệt 1 (Maker).";
-            recordBlocked409Audit(merchantId, null, c, ev, null, null, "MAKER_CHECKER_CONFLICT_409", msg);
+            recordBlocked409Audit(merchantId, null, c, ev, "PROPOSED", null, null, "MAKER_CHECKER_CONFLICT_409", msg);
             throw new ApprovalConflictException("MAKER_CHECKER_CONFLICT_409", merchantId, orderId, requiredLevels, msg);
         }
 
         if (requiredLevels == 2) {
             if (a2.isEmpty()) {
                 String msg = "HTTP 409 Conflict: Hành động cần duyệt 2 cấp (> 1.000.000 VND hoặc sửa sổ sách). Thiếu người duyệt thứ 2.";
-                recordBlocked409Audit(merchantId, null, c, ev, a1, null, "MAKER_CHECKER_CONFLICT_409", msg);
+                recordBlocked409Audit(merchantId, null, c, ev, "PROPOSED", a1, null, "MAKER_CHECKER_CONFLICT_409", msg);
                 throw new ApprovalConflictException("MAKER_CHECKER_CONFLICT_409", merchantId, orderId, requiredLevels, msg);
             }
             if (normalizeName(a1).equals(normalizeName(a2))) {
                 String msg = "HTTP 409 Conflict: Người duyệt 1 và Người duyệt 2 không được trùng tên (" + a1 + ").";
-                recordBlocked409Audit(merchantId, null, c, ev, a1, a2, "MAKER_CHECKER_CONFLICT_409", msg);
+                recordBlocked409Audit(merchantId, null, c, ev, "PROPOSED", a1, a2, "MAKER_CHECKER_CONFLICT_409", msg);
                 throw new ApprovalConflictException("MAKER_CHECKER_CONFLICT_409", merchantId, orderId, requiredLevels, msg);
             }
         }
@@ -180,17 +200,27 @@ public class ApprovalGuardService {
         EvidenceRecordsDto ev = evidenceSupport.buildEvidenceRecords(snapshot, c);
 
         if (!c.isException()) {
+            String statusAfter = c.rootCauseCode() == RootCauseCode.IN_TRANSIT ? "IN_TRANSIT" : "NONE";
             String code = c.rootCauseCode() == RootCauseCode.IN_TRANSIT
                     ? "IN_TRANSIT_LOCKED_409"
                     : "NO_ACTION_ORDER_409";
             String msg = "HTTP 409 Conflict: Không thể tạo đề xuất cho đơn " + orderId
                     + " (" + c.rootCauseCode().name() + ").";
-            recordBlocked409Audit(merchantId, null, c, ev, null, null, code, msg);
+            recordBlocked409Audit(merchantId, null, c, ev, statusAfter, null, null, code, msg);
             throw new ApprovalConflictException(code, merchantId, orderId, 0, msg);
         }
 
         boolean changesBooks = isChangesBooks(c);
         int requiredLevels = computeRequiredLevels(c, changesBooks);
+
+        var latestOpt = appStateRepository.findLatestApprovalByOrder(merchantId, orderId);
+        if (latestOpt.isPresent() && "APPROVED_SIMULATED".equals(latestOpt.get().status())) {
+            String msg = "HTTP 409 Conflict: Đơn " + orderId + " đã được phê duyệt mô phỏng ("
+                    + latestOpt.get().requestId() + "), không thể tạo đề xuất mới.";
+            recordBlocked409Audit(merchantId, latestOpt.get().requestId(), c, ev, "APPROVED_SIMULATED",
+                    latestOpt.get().approver1(), latestOpt.get().approver2(), "MAKER_CHECKER_CONFLICT_409", msg);
+            throw new ApprovalConflictException("MAKER_CHECKER_CONFLICT_409", merchantId, orderId, requiredLevels, msg);
+        }
         String actionType = resolveActionType(c, request.actionType());
         String maskedNote = request.note() != null ? piiMasker.maskFreeText(request.note().strip()) : "";
         String now = nowIsoVn();
@@ -270,12 +300,16 @@ public class ApprovalGuardService {
         EvidenceRecordsDto ev = evidenceSupport.buildEvidenceRecords(snapshot, c);
 
         if ("APPROVED_SIMULATED".equals(existing.status()) || "REJECTED".equals(existing.status())) {
+            String msg = "HTTP 409 Conflict: Đề xuất " + requestId + " đã kết thúc ở trạng thái " + existing.status() + ".";
+            recordBlocked409Audit(
+                    merchantId, requestId, c, ev, existing.status(),
+                    existing.approver1(), existing.approver2(), "MAKER_CHECKER_CONFLICT_409", msg);
             throw new ApprovalConflictException(
                     "MAKER_CHECKER_CONFLICT_409",
                     merchantId,
                     existing.orderId(),
                     existing.requiredLevels(),
-                    "HTTP 409 Conflict: Đề xuất " + requestId + " đã kết thúc ở trạng thái " + existing.status() + "."
+                    msg
             );
         }
 
@@ -291,13 +325,15 @@ public class ApprovalGuardService {
         if ("PROPOSED".equals(existing.status())) {
             if (actor.isEmpty()) {
                 String msg = "HTTP 409 Conflict: Thiếu tên Người duyệt 1.";
-                recordBlocked409Audit(merchantId, requestId, c, ev, null, null, "MAKER_CHECKER_CONFLICT_409", msg);
+                recordBlocked409Audit(
+                        merchantId, requestId, c, ev, existing.status(), null, null, "MAKER_CHECKER_CONFLICT_409", msg);
                 throw new ApprovalConflictException(
                         "MAKER_CHECKER_CONFLICT_409", merchantId, existing.orderId(), existing.requiredLevels(), msg);
             }
             if (existing.requiredLevels() == 1) {
-                appStateRepository.updateApprovalRequest(
-                        requestId, merchantId, "APPROVED_SIMULATED", actor, null, maskedNote, now);
+                updateApprovalStatusOrThrow(
+                        requestId, merchantId, existing.status(), "APPROVED_SIMULATED",
+                        actor, null, maskedNote, now, existing.orderId(), 1);
                 String auditId = recordApprovalAudit(
                         merchantId, requestId, c, ev, "APPROVED_SIMULATED", "APPROVE_STEP_1",
                         "APPROVED_SIMULATED", actor, null, "Đạt 1 cấp duyệt",
@@ -307,7 +343,8 @@ public class ApprovalGuardService {
 
             if (Boolean.TRUE.equals(request != null ? request.skipSecondApproval() : null)) {
                 String msg = "HTTP 409 Conflict: Không thể bỏ qua bước duyệt cấp 2 cho hành động > 1.000.000 VND hoặc sửa sổ sách.";
-                recordBlocked409Audit(merchantId, requestId, c, ev, actor, null, "MAKER_CHECKER_CONFLICT_409", msg);
+                recordBlocked409Audit(
+                        merchantId, requestId, c, ev, existing.status(), actor, null, "MAKER_CHECKER_CONFLICT_409", msg);
                 throw new ApprovalConflictException(
                         "MAKER_CHECKER_CONFLICT_409", merchantId, existing.orderId(), 2, msg);
             }
@@ -317,12 +354,14 @@ public class ApprovalGuardService {
                 if (normalizeName(actor).equals(normalizeName(explicitA2))) {
                     String msg = "HTTP 409 Conflict: Người duyệt 1 và Người duyệt 2 không được trùng tên (" + actor + ").";
                     recordBlocked409Audit(
-                            merchantId, requestId, c, ev, actor, explicitA2, "MAKER_CHECKER_CONFLICT_409", msg);
+                            merchantId, requestId, c, ev, existing.status(),
+                            actor, explicitA2, "MAKER_CHECKER_CONFLICT_409", msg);
                     throw new ApprovalConflictException(
                             "MAKER_CHECKER_CONFLICT_409", merchantId, existing.orderId(), 2, msg);
                 }
-                appStateRepository.updateApprovalRequest(
-                        requestId, merchantId, "APPROVED_SIMULATED", actor, explicitA2, maskedNote, now);
+                updateApprovalStatusOrThrow(
+                        requestId, merchantId, existing.status(), "APPROVED_SIMULATED",
+                        actor, explicitA2, maskedNote, now, existing.orderId(), 2);
                 String auditId = recordApprovalAudit(
                         merchantId, requestId, c, ev, "APPROVED_SIMULATED", "APPROVE_DUAL",
                         "APPROVED_SIMULATED", actor, explicitA2, "Đạt 2 cấp duyệt",
@@ -330,8 +369,9 @@ public class ApprovalGuardService {
                 return copyWithStatus(existing, "APPROVED_SIMULATED", actor, explicitA2, maskedNote, auditId, now);
             }
 
-            appStateRepository.updateApprovalRequest(
-                    requestId, merchantId, "PENDING_SECOND_APPROVAL", actor, null, maskedNote, now);
+            updateApprovalStatusOrThrow(
+                    requestId, merchantId, existing.status(), "PENDING_SECOND_APPROVAL",
+                    actor, null, maskedNote, now, existing.orderId(), 2);
             String auditId = recordApprovalAudit(
                     merchantId, requestId, c, ev, "PENDING_SECOND_APPROVAL", "APPROVE_STEP_1",
                     "PENDING_SECOND_APPROVAL", actor, null, "Đã duyệt cấp 1 — Chờ cấp 2",
@@ -343,20 +383,23 @@ public class ApprovalGuardService {
         if (actor.isEmpty()) {
             String msg = "HTTP 409 Conflict: Thiếu tên Người duyệt 2 (Checker).";
             recordBlocked409Audit(
-                    merchantId, requestId, c, ev, existing.approver1(), null, "MAKER_CHECKER_CONFLICT_409", msg);
+                    merchantId, requestId, c, ev, existing.status(),
+                    existing.approver1(), null, "MAKER_CHECKER_CONFLICT_409", msg);
             throw new ApprovalConflictException(
                     "MAKER_CHECKER_CONFLICT_409", merchantId, existing.orderId(), 2, msg);
         }
         if (normalizeName(existing.approver1()).equals(normalizeName(actor))) {
             String msg = "HTTP 409 Conflict: Người duyệt 2 không được trùng tên Người duyệt 1 (" + existing.approver1() + ").";
             recordBlocked409Audit(
-                    merchantId, requestId, c, ev, existing.approver1(), actor, "MAKER_CHECKER_CONFLICT_409", msg);
+                    merchantId, requestId, c, ev, existing.status(),
+                    existing.approver1(), actor, "MAKER_CHECKER_CONFLICT_409", msg);
             throw new ApprovalConflictException(
                     "MAKER_CHECKER_CONFLICT_409", merchantId, existing.orderId(), 2, msg);
         }
 
-        appStateRepository.updateApprovalRequest(
-                requestId, merchantId, "APPROVED_SIMULATED", existing.approver1(), actor, maskedNote, now);
+        updateApprovalStatusOrThrow(
+                requestId, merchantId, existing.status(), "APPROVED_SIMULATED",
+                existing.approver1(), actor, maskedNote, now, existing.orderId(), 2);
         String auditId = recordApprovalAudit(
                 merchantId, requestId, c, ev, "APPROVED_SIMULATED", "APPROVE_STEP_2",
                 "APPROVED_SIMULATED", existing.approver1(), actor, "Đạt 2 cấp duyệt",
@@ -364,7 +407,7 @@ public class ApprovalGuardService {
         return copyWithStatus(existing, "APPROVED_SIMULATED", existing.approver1(), actor, maskedNote, auditId, now);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ApprovalConflictException.class)
     public ApprovalActionResponseDto rejectApproval(
             String merchantId,
             String requestId,
@@ -376,6 +419,21 @@ public class ApprovalGuardService {
         ReconciliationCaseResult c = requireOwnedCase(snapshot, merchantId, existing.orderId());
         EvidenceRecordsDto ev = evidenceSupport.buildEvidenceRecords(snapshot, c);
 
+        if ("APPROVED_SIMULATED".equals(existing.status()) || "REJECTED".equals(existing.status())) {
+            String msg = "HTTP 409 Conflict: Đề xuất " + requestId + " đã kết thúc ở trạng thái "
+                    + existing.status() + ", không thể từ chối.";
+            recordBlocked409Audit(
+                    merchantId, requestId, c, ev, existing.status(),
+                    existing.approver1(), existing.approver2(), "MAKER_CHECKER_CONFLICT_409", msg);
+            throw new ApprovalConflictException(
+                    "MAKER_CHECKER_CONFLICT_409",
+                    merchantId,
+                    existing.orderId(),
+                    existing.requiredLevels(),
+                    msg
+            );
+        }
+
         String actor = cleanName(request != null ? firstNonBlank(request.approverName(), request.approver1()) : null);
         if (actor.isEmpty()) {
             throw new BadRequestException("approverName is required to reject an approval request.");
@@ -385,8 +443,10 @@ public class ApprovalGuardService {
                 : "Rejected by " + actor;
         String now = nowIsoVn();
 
-        appStateRepository.updateApprovalRequest(
-                requestId, merchantId, "REJECTED", existing.approver1(), existing.approver2(), maskedNote, now);
+        updateApprovalStatusOrThrow(
+                requestId, merchantId, existing.status(), "REJECTED",
+                existing.approver1(), existing.approver2(), maskedNote, now,
+                existing.orderId(), existing.requiredLevels());
         String auditId = recordApprovalAudit(
                 merchantId, requestId, c, ev, "REJECTED", "REJECT_APPROVAL",
                 "REJECTED", actor, null, "Từ chối đề xuất",
@@ -422,7 +482,12 @@ public class ApprovalGuardService {
 
     private String resolveActionType(ReconciliationCaseResult c, String requestedType) {
         if (requestedType != null && !requestedType.isBlank()) {
-            return requestedType.strip();
+            String candidate = requestedType.strip().toUpperCase(Locale.ROOT);
+            if (!ALLOWED_PROPOSE_ACTION_TYPES.contains(candidate)) {
+                throw new BadRequestException(
+                        "Unsupported actionType (Propose-Only whitelist only): " + candidate);
+            }
+            return candidate;
         }
         if (c.openExposureVnd() < 0) {
             return "PROPOSE_CUSTOMER_REFUND";
@@ -433,11 +498,36 @@ public class ApprovalGuardService {
         return "PROPOSE_BOOK_ADJUSTMENT";
     }
 
+    private void updateApprovalStatusOrThrow(
+            String requestId,
+            String merchantId,
+            String expectedStatus,
+            String newStatus,
+            String approver1,
+            String approver2,
+            String note,
+            String updatedAt,
+            String orderId,
+            int requiredLevels) {
+        int updated = appStateRepository.updateApprovalRequest(
+                requestId, merchantId, expectedStatus, newStatus, approver1, approver2, note, updatedAt);
+        if (updated == 0) {
+            throw new ApprovalConflictException(
+                    "MAKER_CHECKER_CONFLICT_409",
+                    merchantId,
+                    orderId,
+                    requiredLevels,
+                    "HTTP 409 Conflict: Trạng thái đề xuất " + requestId + " đã bị thay đổi trước đó."
+            );
+        }
+    }
+
     private void recordBlocked409Audit(
             String merchantId,
             String requestId,
             ReconciliationCaseResult c,
             EvidenceRecordsDto ev,
+            String statusAfter,
             String actor1,
             String actor2,
             String reasonCode,
@@ -449,7 +539,7 @@ public class ApprovalGuardService {
                 ev,
                 "BLOCKED_409",
                 reasonCode,
-                "PROPOSED",
+                statusAfter,
                 actor1,
                 actor2,
                 "Chặn lỗi 409",
@@ -573,11 +663,15 @@ public class ApprovalGuardService {
     }
 
     private String cleanName(String value) {
-        return value == null ? "" : value.strip().replaceAll("\\s+", " ");
+        if (value == null) {
+            return "";
+        }
+        String collapsed = value.strip().replaceAll("\\s+", " ");
+        return collapsed.isEmpty() ? "" : piiMasker.maskFreeText(collapsed);
     }
 
     private String normalizeName(String value) {
-        return cleanName(value).toLowerCase(Locale.ROOT);
+        return Normalizer.normalize(cleanName(value), Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
     }
 
     private String firstNonBlank(String primary, String fallback) {

@@ -72,8 +72,9 @@ public class OrderEvidenceService {
 
         AiExplainBlockDto explainAccountant = buildAccountantExplain(c, evidenceRecords);
         AiExplainBlockDto explainOwner = buildOwnerExplain(c, merchant, evidenceRecords);
+        boolean isHousehold = merchant != null && "household".equalsIgnoreCase(merchant.businessType());
         String draftText = buildDraftText(c, evidenceRecords);
-        String approvalDesc = buildApprovalDescription(c);
+        String approvalDesc = buildApprovalDescription(c, isHousehold);
 
         return new OrderDetailResponse(
                 c.orderId(),
@@ -348,7 +349,7 @@ public class OrderEvidenceService {
                         + " • STK đối chiếu: " + ev.accountMasked() + ".");
     }
 
-    private String buildApprovalDescription(ReconciliationCaseResult c) {
+    private String buildApprovalDescription(ReconciliationCaseResult c, boolean isHousehold) {
         if (c.rootCauseCode() == RootCauseCode.IN_TRANSIT) {
             return "Đơn đang trong hạn (IN_TRANSIT) — khóa hoàn toàn khung duyệt và nút tạo ticket.";
         }
@@ -356,7 +357,12 @@ public class OrderEvidenceService {
             return "Đơn đã khớp hoàn toàn — không cho phép tạo đề xuất.";
         }
         if (c.approvalRequiredLevels() == 2) {
-            return "Xác nhận đề xuất cho " + c.orderId() + " (bắt buộc 2 người duyệt khác nhau do > 1.000.000đ hoặc có điều chỉnh sổ sách).";
+            String roleText = isHousehold
+                    ? "Chủ hộ & Đồng chủ hộ / Kế toán dịch vụ"
+                    : "Chủ shop & Kế toán";
+            return "Xác nhận đề xuất cho " + c.orderId()
+                    + " (bắt buộc 2 người duyệt khác nhau — " + roleText
+                    + " — do > 1.000.000đ hoặc có điều chỉnh sổ sách).";
         }
         return "Xác nhận đề xuất cho " + c.orderId() + " (≤ 1.000.000đ và không sửa sổ → duyệt 1 cấp).";
     }

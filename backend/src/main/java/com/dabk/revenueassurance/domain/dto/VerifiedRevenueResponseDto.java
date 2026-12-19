@@ -11,8 +11,10 @@ public record VerifiedRevenueResponseDto(
         long verifiedSalesBankInflowVnd,
         long excludedNonSalesAbsoluteVnd,
         long excludedCapitalInjectionVnd,
+        long customerMoneyExposureVnd,
         int salesOrdersCount,
         double matchRate,
+        double settledMatchRate,
         String accountMasked,
         boolean piiMasked
 ) {
