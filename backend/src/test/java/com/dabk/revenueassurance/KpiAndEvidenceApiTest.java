@@ -74,6 +74,12 @@ class KpiAndEvidenceApiTest {
         rawPiiSamples.addAll(sourceJdbc
                 .sql("SELECT DISTINCT address FROM merchants WHERE TRIM(address) != ''")
                 .query(String.class).list());
+        rawPiiSamples.addAll(sourceJdbc
+                .sql("SELECT DISTINCT bank_account_name FROM merchants WHERE TRIM(bank_account_name) != ''")
+                .query(String.class).list());
+        rawPiiSamples.addAll(sourceJdbc
+                .sql("SELECT DISTINCT payer_name FROM payments WHERE TRIM(payer_name) != '' LIMIT 100")
+                .query(String.class).list());
 
         long totalAll40StartNs = System.nanoTime();
         for (MerchantRecord m : merchants) {
@@ -129,10 +135,14 @@ class KpiAndEvidenceApiTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("TENANT_ISOLATION_403"));
 
-        // Order belongs to MCH-018, queried under MCH-011 -> 403
-        mockMvc.perform(get("/api/merchants/MCH-011/orders/ORD-00047")
+        // Order belongs to MCH-018, queried under MCH-011 -> 403 TENANT_ISOLATION_403 without leaking MCH-018
+        MvcResult crossOrderRes = mockMvc.perform(get("/api/merchants/MCH-011/orders/ORD-00047")
                         .header("X-Active-Merchant-Id", "MCH-011"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.code").value("TENANT_ISOLATION_403"))
+                .andReturn();
+        assertThat(crossOrderRes.getResponse().getContentAsString()).doesNotContain("MCH-018");
 
         // Unknown order -> 404
         mockMvc.perform(get("/api/merchants/MCH-011/orders/ORD-99999")
@@ -161,7 +171,11 @@ class KpiAndEvidenceApiTest {
         JsonNode mch11Node = objectMapper.readTree(mch11Exc.getResponse().getContentAsString());
         assertThat(mch11Node.get("customerMoneyExposureVnd").asLong()).isLessThan(0L);
 
-        mockMvc.perform(get("/api/merchants/MCH-011/orders/ORD-00373")
+        List<String> orderPiiSamples = sourceJdbc
+                .sql("SELECT DISTINCT customer_name FROM sales_orders WHERE TRIM(customer_name) != '' LIMIT 50")
+                .query(String.class).list();
+
+        MvcResult ord373Res = mockMvc.perform(get("/api/merchants/MCH-011/orders/ORD-00373")
                         .header("X-Active-Merchant-Id", "MCH-011"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rootCauseCode").value("DUPLICATE_CAPTURE"))
@@ -169,13 +183,16 @@ class KpiAndEvidenceApiTest {
                 .andExpect(jsonPath("$.openExposureVnd").value(-922807))
                 .andExpect(jsonPath("$.approvalRequiredLevels").value(2))
                 .andExpect(jsonPath("$.changesBooks").value(true))
+                .andExpect(jsonPath("$.affectsBooks").value(true))
                 .andExpect(jsonPath("$.buyerNameMasked").value(PiiMasker.BUYER_NAME_MASKED))
                 .andExpect(jsonPath("$.buyerPhoneMasked").value(PiiMasker.PHONE_MASKED))
                 .andExpect(jsonPath("$.shipAddressMasked").value(PiiMasker.ADDRESS_MASKED))
                 .andExpect(jsonPath("$.accountMasked").value(PiiMasker.ACCOUNT_MASKED))
                 .andExpect(jsonPath("$.evidenceRecords.piiMasked").value(true))
                 .andExpect(jsonPath("$.evidenceRecords.paymentIds.length()").value(2))
-                .andExpect(jsonPath("$.evidenceRecords.glJournalIds").isNotEmpty());
+                .andExpect(jsonPath("$.evidenceRecords.glJournalIds").isNotEmpty())
+                .andReturn();
+        assertZeroPii(ord373Res.getResponse().getContentAsString(), orderPiiSamples);
 
         // 2. MCH-018 (Non-sales 80M AML + ORD-00047 P2 + ORD-02186 P4 IN_TRANSIT separated)
         mockMvc.perform(get("/api/merchants/MCH-018/dashboard")
@@ -185,6 +202,9 @@ class KpiAndEvidenceApiTest {
                 .andExpect(jsonPath("$.viewMode").value("owner"))
                 .andExpect(jsonPath("$.kpi.totalOrdersCount").value(59))
                 .andExpect(jsonPath("$.kpi.totalRevenueVnd").value(13508000))
+                .andExpect(jsonPath("$.kpi.grossOpenExposureVnd").isNumber())
+                .andExpect(jsonPath("$.kpi.periodAdjustmentsVnd").isNumber())
+                .andExpect(jsonPath("$.kpi.settledMatchRate").isNumber())
                 .andExpect(jsonPath("$.kpi.salesVsNonSales.nonSalesCapitalInjectionVnd").value(80000000))
                 .andExpect(jsonPath("$.kpi.salesVsNonSales.amlSignalCount").value(1))
                 .andExpect(jsonPath("$.kpi.rmRiskSignals.amlSignalCount").value(1))
@@ -200,21 +220,25 @@ class KpiAndEvidenceApiTest {
         assertThat(mch18Node.get("inTransitOrders")).anySatisfy(n ->
                 assertThat(n.get("orderId").asText()).isEqualTo("ORD-02186"));
 
-        mockMvc.perform(get("/api/merchants/MCH-018/orders/ORD-00047")
+        MvcResult ord47Res = mockMvc.perform(get("/api/merchants/MCH-018/orders/ORD-00047")
                         .header("X-Active-Merchant-Id", "MCH-018"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rootCauseCode").value("COD_NOT_REMITTED"))
                 .andExpect(jsonPath("$.openExposureVnd").value(418460))
                 .andExpect(jsonPath("$.approvalRequiredLevels").value(1))
-                .andExpect(jsonPath("$.evidenceRecords.shipmentIds").isNotEmpty());
+                .andExpect(jsonPath("$.evidenceRecords.shipmentIds").isNotEmpty())
+                .andReturn();
+        assertZeroPii(ord47Res.getResponse().getContentAsString(), orderPiiSamples);
 
-        mockMvc.perform(get("/api/merchants/MCH-018/orders/ORD-02186")
+        MvcResult ord2186Res = mockMvc.perform(get("/api/merchants/MCH-018/orders/ORD-02186")
                         .header("X-Active-Merchant-Id", "MCH-018"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rootCauseCode").value("IN_TRANSIT"))
                 .andExpect(jsonPath("$.isInTransit").value(true))
                 .andExpect(jsonPath("$.isException").value(false))
-                .andExpect(jsonPath("$.approvalRequiredLevels").value(0));
+                .andExpect(jsonPath("$.approvalRequiredLevels").value(0))
+                .andReturn();
+        assertZeroPii(ord2186Res.getResponse().getContentAsString(), orderPiiSamples);
 
         // 3. MCH-002 (HKD + ORD-01386 P3 STALE_FEE_SCHEDULE)
         mockMvc.perform(get("/api/merchants/MCH-002/dashboard")
@@ -225,7 +249,7 @@ class KpiAndEvidenceApiTest {
                 .andExpect(jsonPath("$.kpi.totalOrdersCount").value(61))
                 .andExpect(jsonPath("$.kpi.totalRevenueVnd").value(10199000));
 
-        mockMvc.perform(get("/api/merchants/MCH-002/orders/ORD-01386")
+        MvcResult ord1386Res = mockMvc.perform(get("/api/merchants/MCH-002/orders/ORD-01386")
                         .header("X-Active-Merchant-Id", "MCH-002"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rootCauseCode").value("STALE_FEE_SCHEDULE"))
@@ -233,9 +257,12 @@ class KpiAndEvidenceApiTest {
                 .andExpect(jsonPath("$.openExposureVnd").value(0))
                 .andExpect(jsonPath("$.isException").value(true))
                 .andExpect(jsonPath("$.changesBooks").value(true))
+                .andExpect(jsonPath("$.affectsBooks").value(true))
                 .andExpect(jsonPath("$.approvalRequiredLevels").value(2))
                 .andExpect(jsonPath("$.evidenceRecords.ticketIds[0]").value("TKT-000049"))
-                .andExpect(jsonPath("$.evidenceRecords.glJournalIds").isNotEmpty());
+                .andExpect(jsonPath("$.evidenceRecords.glJournalIds").isNotEmpty())
+                .andReturn();
+        assertZeroPii(ord1386Res.getResponse().getContentAsString(), orderPiiSamples);
     }
 
     private void assertZeroPii(String json, List<String> rawPiiSamples) throws Exception {

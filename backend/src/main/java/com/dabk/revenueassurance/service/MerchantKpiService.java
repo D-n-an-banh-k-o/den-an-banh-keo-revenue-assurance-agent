@@ -19,6 +19,7 @@ import com.dabk.revenueassurance.domain.model.BankStatementRecord;
 import com.dabk.revenueassurance.domain.model.MerchantRecord;
 import com.dabk.revenueassurance.domain.model.NonSalesStatementResult;
 import com.dabk.revenueassurance.domain.model.OrderRecord;
+import com.dabk.revenueassurance.domain.model.PeriodAdjustmentResult;
 import com.dabk.revenueassurance.domain.model.ReconciliationCaseResult;
 import com.dabk.revenueassurance.domain.model.SettlementLineRecord;
 import com.dabk.revenueassurance.domain.model.SettlementRecord;
@@ -275,6 +276,14 @@ public class MerchantKpiService {
 
         double matchRate = totalOrders == 0 ? 100.0
                 : evidenceSupport.round2((totalOrders - unresolvedCount) * 100.0 / totalOrders);
+        int nonInTransitOrders = totalOrders - greenCount;
+        double settledMatchRate = nonInTransitOrders <= 0 ? 100.0
+                : evidenceSupport.round2((nonInTransitOrders - unresolvedCount) * 100.0 / nonInTransitOrders);
+        long grossOpenExposure = Math.abs(customerMoneyExposure) + merchantReceivableExposure;
+        long periodAdjustmentsVnd = snapshot.summary().periodAdjustments().stream()
+                .filter(pa -> merchant.merchantId().equals(pa.merchantId()))
+                .mapToLong(PeriodAdjustmentResult::amountVnd)
+                .sum();
         long effectiveFeeBps = settledBasisVnd > 0
                 ? (totalFeesForBps * 10_000L + settledBasisVnd / 2L) / settledBasisVnd
                 : 0L;
@@ -323,8 +332,11 @@ public class MerchantKpiService {
                 avgSettlementDays,
                 unresolvedCount,
                 redExposure + yellowExposure,
+                grossOpenExposure,
                 customerMoneyExposure,
                 merchantReceivableExposure,
+                periodAdjustmentsVnd,
+                settledMatchRate,
                 channelBreakdown,
                 ageing,
                 salesVsNonSales,

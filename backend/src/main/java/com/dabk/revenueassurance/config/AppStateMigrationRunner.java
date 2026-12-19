@@ -1,6 +1,8 @@
 package com.dabk.revenueassurance.config;
 
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -25,11 +27,50 @@ public class AppStateMigrationRunner implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) throws Exception {
-        ClassPathResource resource = new ClassPathResource("db/migration/V1__init_app_state.sql");
+        applySqlResource("db/migration/V1__init_app_state.sql");
+        applyV2Idempotently("db/migration/V2__extend_app_state.sql");
+    }
+
+    private void applySqlResource(String path) throws Exception {
+        ClassPathResource resource = new ClassPathResource(path);
         String sql = resource.getContentAsString(StandardCharsets.UTF_8);
         for (String stmt : splitStatements(sql)) {
             appJdbc.sql(stmt).update();
         }
+    }
+
+    private void applyV2Idempotently(String path) throws Exception {
+        Set<String> approvalCols = loadTableColumns("approval_requests");
+        Set<String> auditCols = loadTableColumns("audit_logs");
+        ClassPathResource resource = new ClassPathResource(path);
+        String sql = resource.getContentAsString(StandardCharsets.UTF_8);
+        for (String stmt : splitStatements(sql)) {
+            String upper = stmt.toUpperCase();
+            if (upper.startsWith("ALTER TABLE APPROVAL_REQUESTS ADD COLUMN ")) {
+                String col = extractAddedColumnName(stmt);
+                if (approvalCols.contains(col)) {
+                    continue;
+                }
+            } else if (upper.startsWith("ALTER TABLE AUDIT_LOGS ADD COLUMN ")) {
+                String col = extractAddedColumnName(stmt);
+                if (auditCols.contains(col)) {
+                    continue;
+                }
+            }
+            appJdbc.sql(stmt).update();
+        }
+    }
+
+    private Set<String> loadTableColumns(String tableName) {
+        return new HashSet<>(appJdbc.sql("SELECT name FROM pragma_table_info(?)")
+                .param(tableName)
+                .query(String.class)
+                .list());
+    }
+
+    private String extractAddedColumnName(String alterStmt) {
+        String[] parts = alterStmt.replace(";", "").trim().split("\\s+");
+        return parts.length >= 6 ? parts[5].trim() : "";
     }
 
     private java.util.List<String> splitStatements(String sql) {

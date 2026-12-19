@@ -16,6 +16,7 @@ public record OrderDetailResponse(
         String graceNote,
         int approvalRequiredLevels,
         boolean changesBooks,
+        boolean affectsBooks,
         String contractInfo,
         String ownerTeamAndSla,
         String buyerNameMasked,
