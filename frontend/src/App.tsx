@@ -4,6 +4,7 @@ import {
   ApiClientError,
   fetchAuditLogs,
   fetchChannelAdvisory,
+  fetchConsentStatus,
   fetchMerchantDashboard,
   fetchOrderDetail,
 } from './api/apiClient';
@@ -34,9 +35,7 @@ export function App() {
     Partial<Record<MerchantId, AuditLogEntry[]>>
   >({});
   const [channelAdvisory, setChannelAdvisory] = useState<ChannelAdvisoryData | null>(null);
-  const [consentByMerchant, setConsentByMerchant] = useState<Partial<Record<MerchantId, string>>>({
-    'MCH-011': 'Trần Thị B (Giám đốc)',
-  });
+  const [consentByMerchant, setConsentByMerchant] = useState<Partial<Record<MerchantId, string>>>({});
 
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -52,17 +51,28 @@ export function App() {
     Promise.all([
       fetchMerchantDashboard(activeMerchantId, activeMerchantId, viewMode),
       fetchChannelAdvisory(activeMerchantId),
-      auditLogsByMerchant[activeMerchantId]
-        ? Promise.resolve(auditLogsByMerchant[activeMerchantId]!)
-        : fetchAuditLogs(activeMerchantId),
+      fetchAuditLogs(activeMerchantId),
+      fetchConsentStatus(activeMerchantId),
     ])
-      .then(([dashRes, advisoryRes, logsRes]) => {
+      .then(([dashRes, advisoryRes, logsRes, consentRes]) => {
         if (!cancelled) {
           setDashboard(dashRes);
           setChannelAdvisory(advisoryRes);
-          setAuditLogsByMerchant((prev) =>
-            prev[activeMerchantId] ? prev : { ...prev, [activeMerchantId]: logsRes },
-          );
+          setAuditLogsByMerchant((prev) => ({
+            ...prev,
+            [activeMerchantId]: logsRes.length > 0 ? logsRes : (prev[activeMerchantId] ?? []),
+          }));
+          if (consentRes) {
+            setConsentByMerchant((prev) => {
+              const next = { ...prev };
+              if (consentRes.consentGranted && consentRes.consentedBy) {
+                next[activeMerchantId] = consentRes.consentedBy;
+              } else {
+                delete next[activeMerchantId];
+              }
+              return next;
+            });
+          }
           setLoading(false);
         }
       })
@@ -106,6 +116,16 @@ export function App() {
       ...prev,
       [safeEntry.merchantId]: [safeEntry, ...(prev[safeEntry.merchantId] ?? [])],
     }));
+    // Refresh from Spring Boot immutable audit_logs if available
+    void fetchAuditLogs(safeEntry.merchantId)
+      .then((logs) => {
+        if (logs.length > 0) {
+          setAuditLogsByMerchant((prev) => ({ ...prev, [safeEntry.merchantId]: logs }));
+        }
+      })
+      .catch(() => {
+        // Keep optimistic local audit log if backend audit endpoint is unavailable
+      });
   };
 
   const handleSimulateCrossTenant403 = async () => {
@@ -124,6 +144,7 @@ export function App() {
   return (
     <AppShell
       activeMerchantId={activeMerchantId}
+      activeMerchant={dashboard?.merchant}
       onSelectMerchant={(id) => {
         setActiveMerchantId(id);
         setSelectedOrderId(null);

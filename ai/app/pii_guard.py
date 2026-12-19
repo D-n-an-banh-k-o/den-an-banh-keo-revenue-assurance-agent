@@ -286,12 +286,13 @@ def find_pii_leaks(payload: Any, path: str = "$") -> list[str]:
         return leaks
 
     if isinstance(payload, str):
+        last_key = _normalize_key(path.rsplit(".", 1)[-1].split("[")[0])
         # Skip already-masked tokens
         if RE_EMAIL.search(payload):
             leaks.append(f"{path}: email_detected")
         if RE_PHONE_FULL.search(payload) or RE_PHONE_PARTIAL.search(payload) or RE_PHONE_SPACED.search(payload):
             leaks.append(f"{path}: phone_detected")
-        if RE_BANK_ACCOUNT.search(payload):
+        if last_key not in {"channelorderref", "orderid", "providertxnid"} and RE_BANK_ACCOUNT.search(payload):
             leaks.append(f"{path}: account_number_detected")
         if RE_CCCD_LABELED.search(payload):
             leaks.append(f"{path}: tax_or_id_detected")
@@ -301,7 +302,6 @@ def find_pii_leaks(payload: Any, path: str = "$") -> list[str]:
             if _mask_personal_ck(m) != m.group(0):
                 leaks.append(f"{path}: personal_ck_name_detected")
         # Check if an exact PII key still has an unmasked non-empty value
-        last_key = _normalize_key(path.rsplit(".", 1)[-1].split("[")[0])
         if last_key in EXACT_KEY_TOKEN_MAP and payload.strip() and not payload.strip().endswith("_MASKED]"):
             leaks.append(f"{path}: unmasked_pii_field({last_key})")
         if last_key == "counterparty" and _looks_like_person_name(payload):

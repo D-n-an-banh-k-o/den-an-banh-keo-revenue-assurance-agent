@@ -1,6 +1,7 @@
 import { CheckCircle2, Lock, RotateCcw, ShieldCheck, Sparkles } from 'lucide-react';
-import { useState } from 'react';
-import type { AuditLogEntry, ChannelAdvisoryData } from '../types/revenue';
+import { useEffect, useState } from 'react';
+import { ApiClientError, fetchVerifiedRevenueApi, updateConsentApi } from '../api/apiClient';
+import type { AuditLogEntry, ChannelAdvisoryData, VerifiedRevenueResponse } from '../types/revenue';
 import { formatVnd } from '../utils/format';
 
 interface ChannelAdvisoryPageProps {
@@ -21,12 +22,37 @@ export function ChannelAdvisoryPage({
   // Luật BVDLCN 91/2025 & NĐ 356/2025: Checkbox MUST be unchecked by default
   const [checked, setChecked] = useState(false);
   const [signerName, setSignerName] = useState('');
+  const [consentSubmitting, setConsentSubmitting] = useState(false);
+  const [verifiedRevMsg, setVerifiedRevMsg] = useState<string | null>(null);
+  const [verifiedRevData, setVerifiedRevData] = useState<VerifiedRevenueResponse | null>(null);
 
-  const canConfirm = checked && signerName.trim().length > 0;
+  // Reset local Consent & Verified Revenue state whenever merchant changes (prevent cross-merchant state bleed)
+  useEffect(() => {
+    setChecked(false);
+    setSignerName('');
+    setVerifiedRevMsg(null);
+    setVerifiedRevData(null);
+  }, [data.merchantId]);
 
-  const handleConfirmConsent = () => {
+  const canConfirm = checked && signerName.trim().length > 0 && !consentSubmitting;
+
+  const handleConfirmConsent = async () => {
     if (!canConfirm) return;
     const cleanName = signerName.trim();
+    setConsentSubmitting(true);
+    setVerifiedRevMsg(null);
+    try {
+      await updateConsentApi(data.merchantId, {
+        granted: true,
+        consentedBy: cleanName,
+        explicitConfirmed: true,
+      });
+    } catch (err: unknown) {
+      setVerifiedRevMsg(err instanceof Error ? err.message : 'Lỗi cập nhật Consent.');
+      setConsentSubmitting(false);
+      return;
+    }
+    setConsentSubmitting(false);
     onGrantConsent(cleanName, {
       logId: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
       merchantId: data.merchantId,
@@ -47,7 +73,22 @@ export function ChannelAdvisoryPage({
     });
   };
 
-  const handleRevoke = () => {
+  const handleRevoke = async () => {
+    setConsentSubmitting(true);
+    setVerifiedRevData(null);
+    setVerifiedRevMsg(null);
+    try {
+      await updateConsentApi(data.merchantId, {
+        granted: false,
+        consentedBy: consentGrantedBy ?? 'Chủ tài khoản',
+        explicitConfirmed: true,
+      });
+    } catch (err: unknown) {
+      setVerifiedRevMsg(err instanceof Error ? err.message : 'Lỗi thu hồi Consent.');
+      setConsentSubmitting(false);
+      return;
+    }
+    setConsentSubmitting(false);
     setChecked(false);
     onRevokeConsent({
       logId: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -65,6 +106,30 @@ export function ChannelAdvisoryPage({
         account: '[ACCOUNT_MASKED]',
       },
     });
+  };
+
+  const handleTestVerifiedRevenue = async () => {
+    setVerifiedRevMsg(null);
+    try {
+      const res = await fetchVerifiedRevenueApi(data.merchantId);
+      setVerifiedRevData(res);
+      const settledInfo =
+        res.settledMatchRate !== undefined ? ` • Tỷ lệ khớp đã quyết toán: ${res.settledMatchRate.toFixed(2)}%` : '';
+      const custMoneyInfo =
+        res.customerMoneyExposureVnd !== undefined
+          ? ` • Nợ hoàn khách P1: ${formatVnd(res.customerMoneyExposureVnd)}`
+          : '';
+      setVerifiedRevMsg(
+        `HTTP 200 OK: Đã mở khóa Verified Revenue (${formatVnd(res.verifiedSalesBankInflowVnd)})${settledInfo}${custMoneyInfo} • Consent ID: ${res.consentId}.`,
+      );
+    } catch (err: unknown) {
+      setVerifiedRevData(null);
+      if (err instanceof ApiClientError) {
+        setVerifiedRevMsg(`HTTP ${err.status} (${err.code ?? 'CONSENT_REQUIRED_403'}): ${err.message}`);
+      } else {
+        setVerifiedRevMsg('Không thể kiểm tra Verified Revenue.');
+      }
+    }
   };
 
   return (
@@ -114,12 +179,33 @@ export function ChannelAdvisoryPage({
             </div>
           </div>
 
-          <div className="mt-5 rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 text-[13px] text-slate-800">
-            <div className="mb-1 flex items-center gap-1.5 font-semibold text-blue-900">
-              <Sparkles className="h-4 w-4 text-blue-700" aria-hidden="true" />
-              <span>Gợi ý AI (PRO • Cached):</span>
+          <div className="mt-5 rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 text-[13px] text-slate-800 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-semibold text-blue-900">
+              <div className="flex items-center gap-1.5">
+                <Sparkles className="h-4 w-4 text-blue-700" aria-hidden="true" />
+                <span>Gợi ý AI Branch 2 (PRO):</span>
+              </div>
+              {data.modelUsed && (
+                <span className="rounded-full border border-blue-200 bg-white px-2 py-0.5 text-[11px] font-medium text-blue-800">
+                  {data.modelUsed} • {data.cached ? `Cache Hit (${data.latencyMs ?? 0.1}ms)` : `${data.latencyMs ?? 0}ms`}
+                </span>
+              )}
             </div>
             <p className="leading-relaxed">{data.aiRecommendation}</p>
+            {data.threePaymentRailsRisk && data.threePaymentRailsRisk.length > 0 && (
+              <div className="pt-2 border-t border-blue-200/70 space-y-1.5">
+                <div className="text-[12px] font-bold uppercase text-blue-950">Rủi ro 3 Payment Rails:</div>
+                {data.threePaymentRailsRisk.map((rail) => (
+                  <div key={rail.railCode} className="rounded-lg bg-white/90 px-2.5 py-1.5 text-[12px]">
+                    <span className="font-semibold text-slate-900">{rail.railNameVi}</span>{' '}
+                    <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                      {rail.riskLevel}
+                    </span>
+                    <p className="mt-0.5 text-slate-700">{rail.analysisVi}</p>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </section>
 
@@ -204,10 +290,32 @@ export function ChannelAdvisoryPage({
           </span>
         </div>
 
-        <p className="text-[13px] text-slate-700">
-          Đã lọc sạch <strong>{data.nonSalesFilteredLabel}</strong> → Sẵn sàng xuất{' '}
-          <strong>Verified Revenue</strong> (Luật BVDLCN 91/2025 &amp; NĐ 356/2025: cấm tick sẵn).
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[13px] text-slate-700">
+            Đã lọc sạch <strong>{data.nonSalesFilteredLabel}</strong> → Sẵn sàng xuất{' '}
+            <strong>Verified Revenue</strong> (Luật BVDLCN 91/2025 &amp; NĐ 356/2025: cấm tick sẵn).
+          </p>
+          <button
+            type="button"
+            onClick={() => void handleTestVerifiedRevenue()}
+            className="rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-[12px] font-semibold text-amber-950 hover:bg-amber-100"
+          >
+            Kiểm thử xuất Verified Revenue (403 / 200)
+          </button>
+        </div>
+
+        {verifiedRevMsg && (
+          <div
+            role="status"
+            className={`rounded-lg border px-3.5 py-2 text-[13px] font-medium ${
+              verifiedRevData
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                : 'border-red-300 bg-red-50 text-red-900'
+            }`}
+          >
+            {verifiedRevMsg}
+          </div>
+        )}
 
         {consentGrantedBy ? (
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emerald-300 bg-white p-4">

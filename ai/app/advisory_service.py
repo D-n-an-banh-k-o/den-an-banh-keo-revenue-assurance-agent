@@ -152,7 +152,7 @@ def _build_deterministic_vpbank_alternatives(req: ChannelAdviceRequest) -> list[
         VpbankAlternativeItem(
             productId="SmartPOS",
             productName="VPBank POS / SmartPOS",
-            fitForMerchant=(not is_household) and (has_pos or pos_gmv >= 5_000_000),
+            fitForMerchant=(not is_household) and (pos_gmv >= 60_000_000),
             publicFee20260801=(
                 "Thẻ ghi nợ nội địa 0,7%; quốc tế trong VN 1,2%–2,2%, ngoài VN 3,5%–3,8%; "
                 "thuê POS 3G 160.000đ/tháng, SmartPOS 200.000đ/tháng (miễn nếu doanh số POS ≥ 60.000.000đ/tháng — S14)."
@@ -437,17 +437,13 @@ def _ground_live_advisory_output(
                     "theo quy tắc MS3-03A chỉ nên bật cổng quốc tế (700.000đ/MID/tháng) khi merchant có đủ doanh số thẻ quốc tế."
                 ).strip()
 
-        assumption_notes = llm_item.assumptionNotes.strip()
-        if "[assumption]" not in assumption_notes.lower() or "01/08/2026" in assumption_notes:
-            assumption_notes = base.assumptionNotes
-
         grounded_vpbank.append(
             VpbankAlternativeItem(
                 productId=prod_id,
                 productName=base.productName,
                 fitForMerchant=fit,
                 publicFee20260801=base.publicFee20260801,
-                assumptionNotes=assumption_notes,
+                assumptionNotes=base.assumptionNotes,
                 comparisonVi=comparison,
             )
         )
@@ -472,7 +468,7 @@ def _ground_live_advisory_output(
                 additions.append("Cần kiểm soát lỗi không khớp mã đơn (unmatched mapping) khi đối soát chuyển khoản thường.")
 
             if (aml_count > 0 or cap_inj > 0) and (
-                "verified revenue" not in lower_a
+                ("verified revenue" not in lower_a and "doanh thu xác thực" not in lower_a)
                 or "xác minh nguồn" not in lower_a
                 or "không tự kết luận rửa tiền" not in lower_a
             ):

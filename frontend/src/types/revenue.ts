@@ -1,4 +1,4 @@
-export type MerchantId = 'MCH-011' | 'MCH-018' | 'MCH-002';
+export type MerchantId = string;
 
 export type ViewMode = 'accountant' | 'owner';
 
@@ -57,6 +57,14 @@ export interface DashboardKpiSummary {
   yellowBreakdownLabel: string;
   greenAmountVnd: number;
   greenCount: number;
+  matchRate?: number;
+  effectiveFeeBps?: number;
+  deductionsVnd?: number;
+  avgSettlementDays?: number;
+  unresolvedCount?: number;
+  openExposureVnd?: number;
+  customerMoneyExposureVnd?: number;
+  merchantReceivableExposureVnd?: number;
 }
 
 export interface MerchantDashboardData {
@@ -156,6 +164,13 @@ export interface VpbankProductCard {
   description: string;
 }
 
+export interface PaymentRailRisk {
+  railCode: 'CARD_POS_ECOMP' | 'COD_MARKETPLACE' | 'QR_BANK_TRANSFER';
+  railNameVi: string;
+  riskLevel: 'LOW' | 'MEDIUM' | 'HIGH';
+  analysisVi: string;
+}
+
 export interface ChannelAdvisoryData {
   merchantId: MerchantId;
   nonSalesFilteredLabel: string;
@@ -164,5 +179,67 @@ export interface ChannelAdvisoryData {
   aiRecommendation: string;
   vpbankProducts: VpbankProductCard[];
   neobizMigrationNote: string;
+  threePaymentRailsRisk?: PaymentRailRisk[];
+  dataGapsAndAssumptions?: string[];
+  modelUsed?: string;
+  cached?: boolean;
+  fallbackUsed?: boolean;
+  latencyMs?: number;
+}
+
+export interface OrderAiExplainResponse {
+  orderId: string;
+  merchantId: MerchantId;
+  viewMode: ViewMode;
+  proposalStatus: 'PROPOSED' | 'NO_ACTION';
+  causeVi: string;
+  proposalVi: string;
+  draftText: string;
+  evidenceRefs: string[];
+  modelUsed: string;
+  cached: boolean;
+  fallbackUsed: boolean;
+  latencyMs: number;
+}
+
+export interface ApprovalActionResponse {
+  requestId?: string;
+  merchantId: MerchantId;
+  orderId: string;
+  status: string;
+  requiredLevels: number;
+  approver1?: string;
+  approver2?: string;
+  note?: string;
+  auditLogId?: string;
+}
+
+export interface ConsentStatusResponse {
+  consentId?: string | null;
+  merchantId: MerchantId;
+  consentGranted: boolean;
+  consentedBy?: string | null;
+  purpose?: string | null;
+  consentedAt?: string | null;
+  status: string;
+}
+
+export interface VerifiedRevenueResponse {
+  merchantId: MerchantId;
+  merchantName: string;
+  asOfDate: string;
+  consentId: string;
+  consentedBy: string;
+  consentedAt: string;
+  verifiedSalesGmvVnd: number;
+  verifiedSalesBankInflowVnd: number;
+  excludedNonSalesAbsoluteVnd: number;
+  excludedCapitalInjectionVnd: number;
+  salesOrdersCount: number;
+  matchRate: number;
+  settledMatchRate?: number;
+  customerMoneyExposureVnd?: number;
+  accountMasked: string;
+  piiMasked: boolean;
 }
 

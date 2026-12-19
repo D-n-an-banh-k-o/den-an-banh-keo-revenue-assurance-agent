@@ -10,6 +10,8 @@ interface DashboardPageProps {
 
 export function DashboardPage({ data, viewMode, onInspectOrder }: DashboardPageProps) {
   const { kpi, nonSalesItems, nonSalesAccountMasked } = data;
+  const customerMoneyVnd = kpi.customerMoneyExposureVnd ?? kpi.redExposureVnd;
+  const merchantReceivableVnd = kpi.merchantReceivableExposureVnd ?? kpi.yellowExposureVnd;
 
   return (
     <div className="flex flex-col gap-5">
@@ -44,23 +46,23 @@ export function DashboardPage({ data, viewMode, onInspectOrder }: DashboardPageP
           <div className="rounded-xl border border-red-200 bg-white p-4">
             <div className="flex items-center gap-1.5 text-[13px] font-medium text-red-800">
               <span className="h-2 w-2 rounded-full bg-red-600" aria-hidden="true" />
-              <span>Giỏ Đỏ (Tiền khách)</span>
+              <span>Giỏ Đỏ (Nợ hoàn khách P1)</span>
             </div>
             <div className="mt-1 tabular-nums text-[22px] font-bold text-red-700">
-              {formatVnd(kpi.redExposureVnd)}
+              {formatVnd(customerMoneyVnd)}
             </div>
             <div className="mt-1 text-[13px] text-slate-500">
-              {kpi.redCount} đơn cần hoàn tiền khách
+              {kpi.redCount} đơn nợ hoàn tiền khách (tách riêng)
             </div>
           </div>
 
           <div className="rounded-xl border border-amber-200 bg-white p-4">
             <div className="flex items-center gap-1.5 text-[13px] font-medium text-amber-800">
               <span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden="true" />
-              <span>Giỏ Vàng (Cần đòi/sổ)</span>
+              <span>Giỏ Vàng (Phải thu về shop)</span>
             </div>
             <div className="mt-1 tabular-nums text-[22px] font-bold text-amber-700">
-              {formatVnd(kpi.yellowExposureVnd, { showPlus: true })}
+              {formatVnd(merchantReceivableVnd, { showPlus: true })}
             </div>
             <div className="mt-1 text-[13px] text-slate-500">{kpi.yellowBreakdownLabel}</div>
           </div>
@@ -86,7 +88,7 @@ export function DashboardPage({ data, viewMode, onInspectOrder }: DashboardPageP
               <span>Tiền cần hoàn khách</span>
             </div>
             <div className="mt-1 tabular-nums text-[22px] font-bold text-red-700">
-              {formatVnd(kpi.redExposureVnd)}
+              {formatVnd(customerMoneyVnd)}
             </div>
             <div className="mt-1 text-[13px] text-slate-500">
               {kpi.redCount === 0 ? 'Không có đơn thu trùng' : `${kpi.redCount} đơn ưu tiên hoàn ngay`}
