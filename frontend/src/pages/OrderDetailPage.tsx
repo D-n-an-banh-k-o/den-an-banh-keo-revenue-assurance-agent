@@ -147,93 +147,10 @@ export function OrderDetailPage({
         setSubmitting(false);
         return;
       }
-      // If backend /approve is not yet merged (404) or in mock mode, run local Maker-Checker simulation below
-      if (!(err instanceof ApiClientError && err.status === 404)) {
-        setConflictError(err instanceof Error ? err.message : 'Lỗi kết nối khi duyệt đơn.');
-        setSubmitting(false);
-        return;
-      }
+      setConflictError(err instanceof Error ? err.message : 'Lỗi kết nối khi duyệt đơn.');
+      setSubmitting(false);
+      return;
     }
-    setSubmitting(false);
-
-    if (order.approvalRequiredLevels === 2) {
-      if (!a2) {
-        setConflictError(
-          'HTTP 409 Conflict: Hành động cần duyệt 2 cấp (> 1.000.000đ hoặc có sửa sổ sách). Thiếu tên Người duyệt 2.',
-        );
-        onAppendAuditLog({
-          logId: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
-          merchantId: order.merchantId,
-          timestamp: 'Vừa xong',
-          targetId: order.orderId,
-          status: 'BLOCKED_409',
-          statusLabel: 'Bị chặn (Thiếu người duyệt 2)',
-          evidenceSummary: order.evidenceLayers.map((l) => l.sourceDocIds).slice(0, 2).join(', '),
-          approverSummary: `${a1} → Thiếu cấp 2!`,
-          controlNote: 'Chặn lỗi 409',
-          rawJson: {
-            order_id: order.orderId,
-            status: 'BLOCKED_409',
-            reason: 'missing approver_2',
-            approver_1: a1,
-            buyer: order.buyerNameMasked,
-            account: order.accountMasked,
-          },
-        });
-        return;
-      }
-
-      if (a1.replace(/\s+/g, ' ').toLowerCase() === a2.replace(/\s+/g, ' ').toLowerCase()) {
-        setConflictError(
-          'HTTP 409 Conflict: Người duyệt 2 bắt buộc phải KHÁC Người duyệt 1 (Chốt chặn Maker-Checker). Đã ghi nhận vào Nhật ký Kiểm toán.',
-        );
-        onAppendAuditLog({
-          logId: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
-          merchantId: order.merchantId,
-          timestamp: 'Vừa xong',
-          targetId: order.orderId,
-          status: 'BLOCKED_409',
-          statusLabel: 'Bị chặn (Trùng người duyệt)',
-          evidenceSummary: order.evidenceLayers.map((l) => l.sourceDocIds).slice(0, 2).join(', '),
-          approverSummary: `${a1} → Trùng tên!`,
-          controlNote: 'Chặn lỗi 409',
-          rawJson: {
-            order_id: order.orderId,
-            status: 'BLOCKED_409',
-            reason: 'approver_2 must differ from approver_1',
-            approver_1: a1,
-            approver_2: a2,
-            buyer: order.buyerNameMasked,
-            account: order.accountMasked,
-          },
-        });
-        return;
-      }
-    }
-
-    setApprovalStatus('APPROVED_SIMULATED');
-    onAppendAuditLog({
-      logId: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
-      merchantId: order.merchantId,
-      timestamp: 'Vừa xong',
-      targetId: order.orderId,
-      status: 'APPROVED_SIMULATED',
-      statusLabel: 'Đã duyệt (Mô phỏng)',
-      evidenceSummary: order.evidenceLayers.map((l) => l.sourceDocIds).slice(1, 3).join(', '),
-      approverSummary:
-        order.approvalRequiredLevels === 2 ? `${a1} → ${a2} ✓` : `${a1} ✓ (1 cấp)`,
-      controlNote: `Đạt ${order.approvalRequiredLevels} cấp duyệt`,
-      rawJson: {
-        order_id: order.orderId,
-        status: 'APPROVED_SIMULATED',
-        exposure: order.openExposureVnd,
-        approver_1: a1,
-        ...(order.approvalRequiredLevels === 2 ? { approver_2: a2 } : {}),
-        ...(note.trim() ? { note: note.trim() } : {}),
-        buyer: order.buyerNameMasked,
-        account: order.accountMasked,
-      },
-    });
   };
 
   return (

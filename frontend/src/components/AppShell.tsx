@@ -10,10 +10,11 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { MERCHANT_OPTIONS } from '../mocks/dashboardMock';
-import type { MerchantId, NavScreen, ViewMode } from '../types/revenue';
+import type { MerchantId, MerchantOption, NavScreen, ViewMode } from '../types/revenue';
 
 interface AppShellProps {
   activeMerchantId: MerchantId;
+  activeMerchant?: MerchantOption;
   onSelectMerchant: (id: MerchantId) => void;
   viewMode: ViewMode;
   onChangeViewMode: (mode: ViewMode) => void;
@@ -26,6 +27,7 @@ interface AppShellProps {
 
 export function AppShell({
   activeMerchantId,
+  activeMerchant,
   onSelectMerchant,
   viewMode,
   onChangeViewMode,
@@ -36,7 +38,9 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const currentMerchant =
-    MERCHANT_OPTIONS.find((m) => m.merchantId === activeMerchantId) ?? MERCHANT_OPTIONS[0];
+    activeMerchant ??
+    MERCHANT_OPTIONS.find((m) => m.merchantId === activeMerchantId) ??
+    MERCHANT_OPTIONS[0];
 
   const navItems: Array<{
     id: NavScreen;

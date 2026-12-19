@@ -2,6 +2,7 @@ package com.dabk.revenueassurance.service;
 
 import com.dabk.revenueassurance.domain.dto.MerchantDashboardResponse;
 import com.dabk.revenueassurance.domain.dto.OrderDetailResponse;
+import com.dabk.revenueassurance.domain.exception.TenantForbiddenException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -14,6 +15,7 @@ import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 /**
@@ -152,6 +154,11 @@ public class AiProxyService {
                     .body(payload)
                     .retrieve()
                     .body(MAP_TYPE);
+        } catch (HttpClientErrorException.Forbidden ex) {
+            throw new TenantForbiddenException(
+                    merchantId,
+                    merchantId,
+                    "403 Forbidden (Tenant Isolation): Truy vấn chéo merchant bị chặn bởi AI Guardrail #3.");
         } catch (Exception ex) {
             log.warn("AI /internal/channel-advice unavailable for {}: {}", merchantId, ex.getClass().getSimpleName());
         }
@@ -173,14 +180,24 @@ public class AiProxyService {
         long verifiedRevenueVnd = kpi.salesVsNonSales() != null
                 ? kpi.salesVsNonSales().salesBankInflowVnd()
                 : kpi.totalRevenueVnd();
-        String nonSalesFilteredLabel = kpi.salesVsNonSales() != null
-                ? String.format(
+        String nonSalesFilteredLabel = "Các dòng phi doanh thu";
+        if (kpi.salesVsNonSales() != null) {
+            long capInj = kpi.salesVsNonSales().nonSalesCapitalInjectionVnd();
+            if (capInj > 0) {
+                nonSalesFilteredLabel = String.format(
                         "%d dòng non-sales (%.2f%% sao kê, gồm %,dđ góp vốn ngoài bán hàng)",
                         kpi.salesVsNonSales().nonSalesCount(),
                         kpi.salesVsNonSales().nonSalesSharePercent(),
-                        kpi.salesVsNonSales().nonSalesCapitalInjectionVnd()
-                ).replace(',', '.')
-                : "Các dòng phi doanh thu";
+                        capInj
+                ).replace(',', '.');
+            } else {
+                nonSalesFilteredLabel = String.format(
+                        "%d dòng non-sales (%.2f%% sao kê)",
+                        kpi.salesVsNonSales().nonSalesCount(),
+                        kpi.salesVsNonSales().nonSalesSharePercent()
+                ).replace(',', '.');
+            }
+        }
 
         List<Map<String, Object>> vpbankProducts = new ArrayList<>();
         String aiRecommendation = "Hệ thống đã tổng hợp KPI kênh từ Engine và sẵn sàng đề xuất chuyển đổi VPBank Alternative (§6.3).";
@@ -206,6 +223,39 @@ public class AiProxyService {
                     }
                 }
             }
+        }
+
+        if (vpbankProducts.isEmpty()) {
+            boolean hasWeb = kpi.channelBreakdown() != null && kpi.channelBreakdown().stream()
+                    .anyMatch(c -> "WEB".equalsIgnoreCase(c.channelCode()));
+            vpbankProducts.add(Map.of(
+                    "id", "MerchantQR",
+                    "name", "VPBank MerchantQR / QR Payment",
+                    "badge", "Phù hợp",
+                    "feeHighlight", "VietQR Pay 0,3% (S14 01/08/2026)",
+                    "feeSubtext", "[Assumption] Zero Fee 2026 chưa nêu rõ khoản miễn; SLA/API đối soát chưa công bố.",
+                    "description", "Tạo VietQR động theo đơn, chống giả bill và tự khớp giao dịch."));
+            vpbankProducts.add(Map.of(
+                    "id", "EcomPay",
+                    "name", "VPBank EcomPay (Cổng trực tuyến)",
+                    "badge", (!merchant.isHousehold() || hasWeb) ? "Phù hợp" : "Tham khảo §6.3",
+                    "feeHighlight", "Nội địa 0đ/tháng + 1.500đ/GD; Quốc tế 700.000đ/MID/tháng",
+                    "feeSubtext", "[Assumption] Chu kỳ quyết toán T+N & API đối soát chưa công bố.",
+                    "description", "Chỉ bật cổng quốc tế khi có đủ doanh số thẻ quốc tế (MS3-03A)."));
+            vpbankProducts.add(Map.of(
+                    "id", "SmartPOS",
+                    "name", "VPBank POS / SmartPOS",
+                    "badge", "Tham khảo §6.3",
+                    "feeHighlight", "Nội địa 0,7%; thuê 200.000đ/tháng (miễn ≥ 60tr/tháng — S14)",
+                    "feeSubtext", "[Assumption] Chu kỳ quyết toán T+N chưa công bố.",
+                    "description", "Phù hợp quầy thu ngân SME có doanh số thẻ cao."));
+            vpbankProducts.add(Map.of(
+                    "id", "SoftPOS",
+                    "name", "VPBank SoftPOS (Tap to Phone / NEO Accept)",
+                    "badge", merchant.isHousehold() ? "Phù hợp" : "Tham khảo §6.3",
+                    "feeHighlight", "MDR thẻ như POS; duy trì 50.000đ/tháng (miễn ≥ 100tr/tháng — S14)",
+                    "feeSubtext", "[Assumption] Chu kỳ T+N chưa công bố.",
+                    "description", "Chi phí cố định thấp nhất cho Hộ kinh doanh / điểm bán nhỏ."));
         }
 
         String bankingApp = merchant.isHousehold() ? "VPBank NEO / NEO Accept" : "VPBank NEOBiz";

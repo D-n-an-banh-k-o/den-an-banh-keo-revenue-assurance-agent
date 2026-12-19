@@ -237,6 +237,8 @@ export interface VerifiedRevenueResponse {
   excludedCapitalInjectionVnd: number;
   salesOrdersCount: number;
   matchRate: number;
+  settledMatchRate?: number;
+  customerMoneyExposureVnd?: number;
   accountMasked: string;
   piiMasked: boolean;
 }

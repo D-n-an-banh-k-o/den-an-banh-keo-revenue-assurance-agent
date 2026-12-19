@@ -1,5 +1,5 @@
 import { CheckCircle2, Lock, RotateCcw, ShieldCheck, Sparkles } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ApiClientError, fetchVerifiedRevenueApi, updateConsentApi } from '../api/apiClient';
 import type { AuditLogEntry, ChannelAdvisoryData, VerifiedRevenueResponse } from '../types/revenue';
 import { formatVnd } from '../utils/format';
@@ -26,6 +26,14 @@ export function ChannelAdvisoryPage({
   const [verifiedRevMsg, setVerifiedRevMsg] = useState<string | null>(null);
   const [verifiedRevData, setVerifiedRevData] = useState<VerifiedRevenueResponse | null>(null);
 
+  // Reset local Consent & Verified Revenue state whenever merchant changes (prevent cross-merchant state bleed)
+  useEffect(() => {
+    setChecked(false);
+    setSignerName('');
+    setVerifiedRevMsg(null);
+    setVerifiedRevData(null);
+  }, [data.merchantId]);
+
   const canConfirm = checked && signerName.trim().length > 0 && !consentSubmitting;
 
   const handleConfirmConsent = async () => {
@@ -40,11 +48,9 @@ export function ChannelAdvisoryPage({
         explicitConfirmed: true,
       });
     } catch (err: unknown) {
-      if (!(err instanceof ApiClientError && err.status === 404)) {
-        setVerifiedRevMsg(err instanceof Error ? err.message : 'Lỗi cập nhật Consent.');
-        setConsentSubmitting(false);
-        return;
-      }
+      setVerifiedRevMsg(err instanceof Error ? err.message : 'Lỗi cập nhật Consent.');
+      setConsentSubmitting(false);
+      return;
     }
     setConsentSubmitting(false);
     onGrantConsent(cleanName, {
@@ -78,11 +84,9 @@ export function ChannelAdvisoryPage({
         explicitConfirmed: true,
       });
     } catch (err: unknown) {
-      if (!(err instanceof ApiClientError && err.status === 404)) {
-        setVerifiedRevMsg(err instanceof Error ? err.message : 'Lỗi thu hồi Consent.');
-        setConsentSubmitting(false);
-        return;
-      }
+      setVerifiedRevMsg(err instanceof Error ? err.message : 'Lỗi thu hồi Consent.');
+      setConsentSubmitting(false);
+      return;
     }
     setConsentSubmitting(false);
     setChecked(false);
@@ -109,8 +113,14 @@ export function ChannelAdvisoryPage({
     try {
       const res = await fetchVerifiedRevenueApi(data.merchantId);
       setVerifiedRevData(res);
+      const settledInfo =
+        res.settledMatchRate !== undefined ? ` • Tỷ lệ khớp đã quyết toán: ${res.settledMatchRate.toFixed(2)}%` : '';
+      const custMoneyInfo =
+        res.customerMoneyExposureVnd !== undefined
+          ? ` • Nợ hoàn khách P1: ${formatVnd(res.customerMoneyExposureVnd)}`
+          : '';
       setVerifiedRevMsg(
-        `HTTP 200 OK: Đã mở khóa Verified Revenue (${formatVnd(res.verifiedSalesBankInflowVnd)}) • Consent ID: ${res.consentId}.`,
+        `HTTP 200 OK: Đã mở khóa Verified Revenue (${formatVnd(res.verifiedSalesBankInflowVnd)})${settledInfo}${custMoneyInfo} • Consent ID: ${res.consentId}.`,
       );
     } catch (err: unknown) {
       setVerifiedRevData(null);
@@ -177,7 +187,7 @@ export function ChannelAdvisoryPage({
               </div>
               {data.modelUsed && (
                 <span className="rounded-full border border-blue-200 bg-white px-2 py-0.5 text-[11px] font-medium text-blue-800">
-                  {data.modelUsed} • {data.cached ? 'Cache Hit (0.1ms)' : `${data.latencyMs ?? 0}ms`}
+                  {data.modelUsed} • {data.cached ? `Cache Hit (${data.latencyMs ?? 0.1}ms)` : `${data.latencyMs ?? 0}ms`}
                 </span>
               )}
             </div>

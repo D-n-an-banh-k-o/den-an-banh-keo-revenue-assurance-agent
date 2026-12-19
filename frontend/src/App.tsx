@@ -144,6 +144,7 @@ export function App() {
   return (
     <AppShell
       activeMerchantId={activeMerchantId}
+      activeMerchant={dashboard?.merchant}
       onSelectMerchant={(id) => {
         setActiveMerchantId(id);
         setSelectedOrderId(null);
