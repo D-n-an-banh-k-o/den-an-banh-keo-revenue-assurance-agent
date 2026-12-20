@@ -235,7 +235,7 @@ export function OrderDetailPage({
               </span>
             </div>
 
-            <div className="mt-3 flex flex-nowrap items-center gap-2 overflow-x-auto pb-0.5">
+            <div className="mt-3 flex flex-wrap items-center gap-2">
               {[
                 order.buyerNameMasked,
                 order.buyerPhoneMasked,
