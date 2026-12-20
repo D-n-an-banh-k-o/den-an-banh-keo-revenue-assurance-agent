@@ -109,8 +109,8 @@ export const MOCK_ORDER_DETAILS: Record<string, OrderDetailData> = {
       {
         layerName: '2. Vận đơn COD',
         sourceDocIds: 'COD-00047 (J&T)',
-        expectedAccountant: 'Hạn đối soát: 10/09/2026 (+1 ân hạn)',
-        expectedOwner: 'Hạn trả tiền: 10/09/2026',
+        expectedAccountant: 'Hạn đối soát: 15/09/2026 (expected 14/09 + 1 ân hạn)',
+        expectedOwner: 'Hạn trả tiền: 15/09/2026',
         actualAccountant: 'Chưa có bảng kê trả tiền (Quá 78 ngày)',
         actualOwner: 'Quá hạn 78 ngày chưa nhận tiền',
         highlightStatus: 'danger',

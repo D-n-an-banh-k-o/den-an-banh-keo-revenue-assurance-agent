@@ -1,31 +1,7 @@
-import type { MerchantDashboardData, MerchantId, MerchantOption } from '../types/revenue';
+import { MERCHANT_OPTIONS } from '../constants/merchants';
+import type { MerchantDashboardData, MerchantId } from '../types/revenue';
 
-export const MERCHANT_OPTIONS: MerchantOption[] = [
-  {
-    merchantId: 'MCH-011',
-    name: 'Denim Dust Studio',
-    businessTypeLabel: 'SME • Công ty',
-    bankLabel: 'VPBank / VNPAY',
-    isHousehold: false,
-    accountMasked: '[ACCOUNT_MASKED]',
-  },
-  {
-    merchantId: 'MCH-018',
-    name: 'Organic Góc Bếp',
-    businessTypeLabel: 'SME • TPBank',
-    bankLabel: 'TPBank',
-    isHousehold: false,
-    accountMasked: '[ACCOUNT_MASKED]',
-  },
-  {
-    merchantId: 'MCH-002',
-    name: 'Bún Bò Cô Ba',
-    businessTypeLabel: 'Hộ KD • Techcombank',
-    bankLabel: 'Techcombank',
-    isHousehold: true,
-    accountMasked: '[ACCOUNT_MASKED]',
-  },
-];
+export { MERCHANT_OPTIONS };
 
 export const MOCK_DASHBOARDS: Record<MerchantId, MerchantDashboardData> = {
   'MCH-011': {

@@ -241,7 +241,7 @@ public class AiProxyService {
                     "badge", (!merchant.isHousehold() || hasWeb) ? "Phù hợp" : "Tham khảo §6.3",
                     "feeHighlight", "Nội địa 0đ/tháng + 1.500đ/GD; Quốc tế 700.000đ/MID/tháng",
                     "feeSubtext", "[Assumption] Chu kỳ quyết toán T+N & API đối soát chưa công bố.",
-                    "description", "Chỉ bật cổng quốc tế khi có đủ doanh số thẻ quốc tế (MS3-03A)."));
+                    "description", "Chỉ bật cổng quốc tế khi có đủ doanh số thẻ quốc tế để bù phí duy trì cố định."));
             vpbankProducts.add(Map.of(
                     "id", "SmartPOS",
                     "name", "VPBank POS / SmartPOS",

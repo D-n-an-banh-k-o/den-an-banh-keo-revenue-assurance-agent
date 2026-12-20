@@ -1,13 +1,13 @@
 # Software Design & Architecture (SDA) — AI Merchant Revenue Assurance Agent
 
 - **Dự án:** `den-an-banh-keo-revenue-assurance-agent` (Hack4Biz Mùa 1 — Vòng 2, Topic 2)
-- **Đội thi:** Đến Ăn Bánh Kẹo (DEV 1: Backend & Data Engine | DEV 2: AI & Frontend)
-- **Tech Stack phần Base & Backend (DEV 1):**
-  - **Backend (`backend/`):** Java 17/21 + **Spring Boot 3.x** + **Spring JDBC (`JdbcClient` / `JdbcTemplate`)** + `sqlite-jdbc` + `apache-poi` + `springdoc-openapi-starter-webmvc-ui` (không dùng ORM cho DB nguồn)
-  - **Frontend (`frontend/`):** **React** + TypeScript + Vite + Tailwind CSS *(DEV 2 triển khai theo hợp đồng API)*
-  - **AI Layer (`ai/` hoặc tích hợp nội bộ):** Giao tiếp qua HTTP JSON contract từ Spring Boot *(DEV 2 triển khai chi tiết sau)*
-  - **Dữ liệu:** Dual-SQLite (`revenue_assurance.sqlite` ở `mode=ro` + `app_state.sqlite` read-write)
-- **Cập nhật:** `14/12/2026`
+- **Đội thi:** Đến Ăn Bánh Kẹo (Backend & Data Engine | AI & Frontend)
+- **Tech Stack Final (Code Freeze):**
+  - **Backend (`backend/`):** Java 21 + **Spring Boot 3.4.1** + **Spring JDBC (`JdbcClient` / `JdbcTemplate`)** + `sqlite-jdbc` + `apache-poi` + `springdoc-openapi-starter-webmvc-ui` (không dùng ORM cho DB nguồn)
+  - **Frontend (`frontend/`):** **React 19** + TypeScript `strict` + Vite 6 + Tailwind CSS v4 (`:5173`)
+  - **AI Layer (`ai/`):** Python 3.12 + **FastAPI** (`:8001`) + `google-genai` 3.9.0 (`FAST: gemini-3.5-flash-lite`, `PRO: gemini-4-hydrogen`, `store=False`, 5+1 Guardrails, tenant-scoped LRU cache, deterministic fallback)
+  - **Dữ liệu:** Dual-SQLite (`revenue_assurance.sqlite` ở `mode=ro` + `app_state.sqlite` read-write với SQLite triggers chặn `UPDATE`/`DELETE` trên `audit_logs`)
+- **Cập nhật:** `21/12/2026` (Final Code Freeze — đồng bộ 1-1 với Source Code & Deliverables D06/D07/D08)
 
 ---
 
@@ -73,9 +73,11 @@ erDiagram
     merchant_consents {
         TEXT consent_id PK
         TEXT merchant_id
+        INTEGER consent_granted
         TEXT consented_by
         TEXT purpose
         TEXT consented_at
+        TEXT updated_at
     }
     reconciliation_cases {
         TEXT case_id PK
@@ -98,6 +100,7 @@ erDiagram
         TEXT request_id PK
         TEXT case_id
         TEXT merchant_id
+        TEXT order_id
         TEXT action_type
         INTEGER amount_vnd
         INTEGER changes_books
@@ -105,6 +108,7 @@ erDiagram
         TEXT status
         TEXT approver_1
         TEXT approver_2
+        TEXT note
         TEXT draft_payload_json
         TEXT created_at
         TEXT updated_at
@@ -113,10 +117,18 @@ erDiagram
         TEXT log_id PK
         TEXT merchant_id
         TEXT request_id
+        TEXT order_id
         TEXT actor
+        TEXT actor_1
+        TEXT actor_2
+        TEXT action
+        TEXT status_after
         TEXT event_type
         TEXT source_records_json
+        TEXT evidence_summary
+        TEXT control_note
         TEXT detail_masked
+        TEXT raw_json
         TEXT created_at
     }
 ```
@@ -144,32 +156,30 @@ sequenceDiagram
     FE->>BE: POST /api/merchants/MCH-018/orders/ORD-00047/explain
     BE->>BE: Chạy PIIMasker (che tên, SĐT, STK)
     BE->>AI: POST /internal/explain (chỉ số liệu đã tính + PII đã mask)
-    AI->>GEM: Prompt + Guardrails (Propose-Only)
+    AI->>GEM: Prompt + Guardrails (Propose-Only, store=False)
     GEM-->>AI: Giải thích theo vai + Nháp ticket/email khiếu nại
     AI-->>BE: Structured JSON (đã validate không chứa hành động tự thực thi)
-    BE->>DB: INSERT audit_logs (AI_DRAFT_GENERATED)
     BE-->>FE: Hiển thị bản giải thích & nút "Tạo đề xuất chờ duyệt"
 
     U->>FE: Tạo đề xuất hành động (amount > 1.000.000 hoặc sửa sổ)
     FE->>BE: POST /api/merchants/MCH-018/approvals
-    BE->>DB: Lưu approval_requests (status = PENDING_APPROVAL_1)
-    U->>FE: Duyệt cấp 1 (Approver A) -> Duyệt cấp 2 (Approver B != A)
+    BE->>DB: Lưu approval_requests (status = PENDING_SECOND_APPROVAL) + INSERT audit_logs
+    U->>FE: Duyệt cấp 2 (Approver B != Approver A, chuẩn hóa NFC)
     FE->>BE: POST /api/merchants/MCH-018/approvals/{reqId}/approve
-    BE->>BE: Kiểm tra rule Maker-Checker (nếu thiếu/trùng tên -> 409 Conflict)
-    BE->>DB: Cập nhật status = APPROVED_SIMULATED + INSERT audit_logs
+    BE->>BE: Kiểm tra rule Maker-Checker (nếu thiếu/trùng tên -> 409 Conflict + log BLOCKED_409)
+    BE->>DB: Optimistic lock (AND status = ?) -> APPROVED_SIMULATED + INSERT audit_logs
     BE-->>FE: Hoàn tất mô phỏng (Không tự chuyển tiền/sửa sổ gốc)
 ```
 
 ### 4.2. State Machine của Quy trình Phê duyệt (Maker-Checker)
 ```mermaid
 stateDiagram-v2
-    [*] --> PROPOSED: Agent hoặc User tạo đề xuất
-    PROPOSED --> PENDING_APPROVAL_1: Gửi hàng đợi duyệt
-    PENDING_APPROVAL_1 --> APPROVED_SIMULATED: Duyệt cấp 1 (khi <= 1tr VND và không sửa sổ)
-    PENDING_APPROVAL_1 --> PENDING_APPROVAL_2: Duyệt cấp 1 (khi > 1tr VND hoặc có sửa sổ)
-    PENDING_APPROVAL_2 --> APPROVED_SIMULATED: Duyệt cấp 2 (Approver 2 != Approver 1)
-    PENDING_APPROVAL_1 --> REJECTED: Từ chối
-    PENDING_APPROVAL_2 --> REJECTED: Từ chối
+    [*] --> PROPOSED: Agent hoặc User tạo đề xuất (whitelist PROPOSE_*)
+    PROPOSED --> APPROVED_SIMULATED: Duyệt 1 cấp (khi <= 1tr VND và changes_books = false)
+    PROPOSED --> PENDING_SECOND_APPROVAL: Duyệt cấp 1 (khi > 1tr VND hoặc changes_books = true)
+    PENDING_SECOND_APPROVAL --> APPROVED_SIMULATED: Duyệt cấp 2 (Approver 2 != Approver 1, Unicode NFC)
+    PROPOSED --> REJECTED: Từ chối (khóa terminal state)
+    PENDING_SECOND_APPROVAL --> REJECTED: Từ chối (khóa terminal state)
 ```
 
 ---
@@ -219,16 +229,17 @@ backend/src/test/java/com/dabk/revenueassurance/
 |---|---|---|---|
 | `GET` | `/api/health` | Kiểm tra Spring Boot + SQLite `mode=ro` | `200 OK` |
 | `GET` | `/api/merchants/{merchantId}/dashboard` | KPI Mục 6.2 (`match_rate`, `effective_fee`, `settlement_speed`, `ageing`, `non_sales_credits`), 3 Giỏ Hành động (`?view_mode=owner\|accountant`) | Kiểm tra `X-Active-Merchant-Id` (`403` nếu lệch) |
-| `GET` | `/api/merchants/{merchantId}/orders` | Danh sách đơn & ngoại lệ đã đối soát (lọc theo giỏ, `root_cause_code`, kênh) | Không trả PII thô |
-| `GET` | `/api/merchants/{merchantId}/orders/{orderId}` | Chi tiết đơn, `contractual_net`, `expected_payout_date`, `evidence_records` | Minh họa `ORD-00047`, `ORD-00373`, `ORD-02186` |
-| `POST` | `/api/merchants/{merchantId}/orders/{orderId}/explain` | Gọi AI Service (hoặc fallback deterministic) giải thích & soạn nháp | Đã qua `PiiMasker` + ghi `audit_logs` |
-| `GET` | `/api/merchants/{merchantId}/channel-recommendation` | Đánh giá kênh hiện tại & đề xuất VPBank Alternative (Mục 6.3) | Có `MCH-018`, `MCH-011` |
-| `POST` | `/api/merchants/{merchantId}/approvals` | Tạo đề xuất hành động (Propose-Only); chặn `NONE`/`IN_TRANSIT` | Trả `201 Created` (`400` nếu `IN_TRANSIT`) |
-| `POST` | `/api/merchants/{merchantId}/approvals/{requestId}/approve` | Duyệt cấp 1 hoặc cấp 2 (`{approver_name}`) | `409 Conflict` nếu thiếu/trùng approver 2 |
-| `POST` | `/api/merchants/{merchantId}/approvals/{requestId}/reject` | Từ chối đề xuất (`{approver_name, reason}`) | Ghi `audit_logs` |
-| `POST` | `/api/merchants/{merchantId}/consent` | Ghi nhận đồng thuận của merchant trước khi chia sẻ Verified Revenue | Lưu `merchant_consents` |
-| `GET` | `/api/merchants/{merchantId}/verified-revenue` | Xuất tóm tắt doanh thu xác thực dùng cho financing | Bắt buộc có consent (`403` nếu chưa consent) |
-| `GET` | `/api/merchants/{merchantId}/audit-logs` | Truy vết toàn bộ lịch sử phát hiện & phê duyệt | Read-only |
+| `GET` | `/api/merchants/{merchantId}/exceptions` | Danh sách ngoại lệ đã đối soát (lọc theo giỏ, `priority_tier`, `root_cause_code`, `channel`) + tách `inTransitOrders` | Không trả PII thô |
+| `GET` | `/api/merchants/{merchantId}/orders/{orderId}` | Chi tiết đơn, `contractual_net`, `expected_payout_date`, 5 lớp `evidenceLayers` & `evidenceRecords` | Minh họa `ORD-00047`, `ORD-00373`, `ORD-02186`, `ORD-01386` |
+| `POST` | `/api/merchants/{merchantId}/orders/{orderId}/approve` | Duyệt mô phỏng Propose-Only trực tiếp theo đơn (1–2 cấp) | `409 Conflict` nếu `IN_TRANSIT`, trùng/thiếu approver 2, hoặc duyệt lặp |
+| `POST` | `/api/merchants/{merchantId}/orders/{orderId}/explain` | Proxy sang AI Service (`:8001/internal/explain`, fallback deterministic nếu offline) | Đã qua `PiiMasker` (`0%` PII) |
+| `GET` / `POST` | `/api/merchants/{merchantId}/channel-recommendation` | Đánh giá kênh hiện tại, 3 Payment Rails & đề xuất VPBank Alternative (§6.3 + 5+1 Guardrails) | Pass-through `403` Guardrail #3 |
+| `POST` | `/api/merchants/{merchantId}/approvals` | Tạo đề xuất hành động (Propose-Only); chặn `NONE`/`IN_TRANSIT` | Trả `201 Created` (`409 IN_TRANSIT_LOCKED_409` nếu `IN_TRANSIT`, `400` nếu ngoài whitelist `PROPOSE_*`) |
+| `POST` | `/api/merchants/{merchantId}/approvals/{requestId}/approve` | Duyệt cấp 1 hoặc cấp 2 (`{approverName}`) | `409 Conflict` nếu thiếu/trùng approver 2 hoặc đã ở terminal state |
+| `POST` | `/api/merchants/{merchantId}/approvals/{requestId}/reject` | Từ chối đề xuất (`{approverName, note}`) | `409 Conflict` nếu đã ở terminal state; ghi `audit_logs` |
+| `GET` / `POST` | `/api/merchants/{merchantId}/consent` | Xem / cấp / thu hồi đồng thuận của merchant (`explicitConfirmed=true`) | Lưu `merchant_consents` + ghi `audit_logs` |
+| `GET` | `/api/merchants/{merchantId}/verified-revenue` | Xuất tóm tắt doanh thu xác thực dùng cho tài trợ vốn | Bắt buộc có consent (`403 CONSENT_REQUIRED_403` nếu chưa/đã rút) |
+| `GET` | `/api/merchants/{merchantId}/audit-logs` | Truy vết toàn bộ lịch sử phát hiện & phê duyệt (`INSERT`-only) | Read-only (`PUT`/`DELETE` → `405`, kèm `/{id}` → `404`) |
 
 ---
 
@@ -254,16 +265,16 @@ ai/
 ### 6.2. Frontend (`frontend/` — React + TypeScript + Vite)
 ```text
 frontend/src/
-├── api/                     # Axios/Fetch client gọi Spring Boot :8080
+├── api/                     # Fetch client gọi duy nhất Spring Boot :8080 (X-Active-Merchant-Id)
+├── constants/               # Danh sách merchant chuẩn hóa (merchants.ts)
 ├── components/
-│   ├── ActionBuckets.tsx    # 3 Giỏ Hành động: Đỏ (Tiền khách) -> Vàng (Quá hạn/Sai sổ) -> Xanh (IN_TRANSIT)
-│   ├── OrderTimeline.tsx    # Dòng thời gian Order -> Payment -> Settlement -> Bank -> GL/AR + Evidence
-│   ├── ApprovalModal.tsx    # Maker-Checker 1 hoặc 2 ô nhập tên người duyệt (> 1tr VND / sửa sổ)
-│   ├── ConsentBanner.tsx    # Điểm chốt Consent cho Verified Revenue
-│   └── VpbankCompare.tsx    # Bảng so sánh kênh hiện tại vs VPBank (MerchantQR, SmartPOS, SoftPOS, EcomPay)
+│   ├── AppShell.tsx         # Topbar chuyển merchant, chế độ Chủ shop / Kế toán & mô phỏng 403
+│   └── ActionBuckets.tsx    # 3 Giỏ Hành động: Đỏ (Tiền khách) -> Vàng (Quá hạn/Sai sổ) -> Xanh (IN_TRANSIT)
 └── pages/
-    ├── DashboardPage.tsx    # Góc nhìn Merchant (MCH-018, MCH-011) & View Mode (Chủ shop / Kế toán)
-    └── OrderDetailPage.tsx  # Trình diễn ORD-00047, ORD-00373, ORD-02186 + Copilot giải thích
+    ├── DashboardPage.tsx    # Màn 1: KPI Merchant (MCH-011, MCH-018, MCH-002), tách Non-Sales & 3 Giỏ
+    ├── OrderDetailPage.tsx  # Màn 2: 5 lớp chứng từ, AI Branch 1 & duyệt 1–2 cấp (409 Conflict)
+    ├── AuditTrailPage.tsx   # Màn 3: Nhật ký kiểm toán bất biến (INSERT-only)
+    └── ChannelAdvisoryPage.tsx # Màn 4: Tư vấn kênh, VPBank Alternative §6.3, 5+1 Guardrails & Consent
 ```
 
 ---
@@ -272,19 +283,18 @@ frontend/src/
 
 ```text
 den-an-banh-keo-revenue-assurance-agent/
-├── backend/                 # Java Spring Boot (Engine + API + Excel Extractor)
-├── ai/                      # Python FastAPI (Gemini + PII Guard)
-├── frontend/                # React + Vite + Tailwind
+├── backend/                 # Java 21 / Spring Boot 3.4.1 (Engine + API + 5 Security Controls §6.4)
+├── ai/                      # Python FastAPI (Gemini FAST/PRO + PII Guard + 5+1 Guardrails)
+├── frontend/                # React 19 + TypeScript + Vite + Tailwind CSS
 ├── docs/
 │   ├── SDA.md               # Tài liệu kiến trúc hệ thống (file này)
-│   ├── api-spec.yaml        # Deliverable 07 (export từ Spring Boot Swagger)
-│   └── prompt-engineering.md# Deliverable 08 (khớp 100% với ai/app/prompts.py)
+│   └── adr/                 # Architecture Decision Records
 ├── .gitignore               # Chặn *.sqlite, *.db, data/, reference/, practice_set/, .env, target/, node_modules/, .venv/
-├── .env.example             # Mẫu biến môi trường (DB_PATH, GEMINI_API_KEY, AI_SERVICE_URL)
+├── .env.example             # Mẫu biến môi trường (SOURCE_DB_PATH, GEMINI_API_KEY, APP_AI_BASE_URL)
 ├── LICENSE                  # MIT License (chỉ áp dụng cho code đội tự viết)
 └── README.md                # Deliverable 10 (Hướng dẫn cài đặt, chạy & Testing 4 tình huống)
 ```
 
 ### Quy tắc cấu hình `.gitignore` bắt buộc
-- **Chặn dữ liệu BTC & bí mật:** `*.sqlite`, `*.sqlite3`, `*.db`, `data/`, `reference/`, `practice_set/`, `output/`, `*.zip`, `*.xlsx`, `.env`, `.env.*` *(file `raw-demo-orders-extract.xlsx` xuất ra `output/` rồi copy sang repo nội bộ `DABK-Workspace/returns/ms1/`, tuyệt đối không commit vào repo code chính thức)*.
+- **Chặn dữ liệu BTC & bí mật:** `*.sqlite`, `*.sqlite3`, `*.db`, `data/`, `reference/`, `practice_set/`, `output/`, `*.zip`, `*.xlsx`, `.env`, `.env.*` *(tuyệt đối không commit dữ liệu BTC hoặc secret lên repo nộp bài)*.
 - **Chặn build artifacts:** `backend/target/`, `backend/.gradle/`, `backend/build/`, `frontend/node_modules/`, `frontend/dist/`, `ai/.venv/`, `ai/__pycache__/`.

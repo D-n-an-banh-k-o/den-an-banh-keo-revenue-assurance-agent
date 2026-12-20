@@ -109,7 +109,7 @@ def _build_deterministic_vpbank_alternatives(req: ChannelAdviceRequest) -> list[
         if (is_household and not has_web)
         else (
             "Phù hợp chuẩn hóa cổng thanh toán cho kênh WEB để VPBank trực tiếp làm acquirer xử lý tranh chấp thẻ và gom tiền về một đầu mối. "
-            "Cổng nội địa miễn phí duy trì (0đ/tháng + 1.500đ/GD); theo quy tắc MS3-03A chỉ nên bật cổng quốc tế (700.000đ/MID/tháng) "
+            "Cổng nội địa miễn phí duy trì (0đ/tháng + 1.500đ/GD); theo nguyên tắc tối ưu chi phí, chỉ nên bật cổng quốc tế (700.000đ/MID/tháng) "
             "khi merchant có đủ doanh số thẻ quốc tế."
         )
     )
@@ -396,7 +396,7 @@ def _ground_live_advisory_output(
     parsed: LlmChannelAdviceOutput,
     req: ChannelAdviceRequest,
 ) -> LlmChannelAdviceOutput:
-    """Deterministically ground fixed S14 fees, MS3-03A rule, HKD fit flags, evidence labels & QR/AML depth."""
+    """Deterministically ground fixed S14 fees, international gateway threshold rule, HKD fit flags, evidence labels & QR/AML depth."""
     canonical_vpbank = {item.productId: item for item in _build_deterministic_vpbank_alternatives(req)}
     llm_by_id = {item.productId: item for item in parsed.vpbank_alternatives}
 
@@ -434,7 +434,7 @@ def _ground_live_advisory_output(
             if "700.000" not in comp_lower or "thẻ quốc tế" not in comp_lower or "0đ/tháng" not in comp_lower:
                 comparison = (
                     f"{comparison} Cổng nội địa miễn phí duy trì (0đ/tháng + 1.500đ/GD); "
-                    "theo quy tắc MS3-03A chỉ nên bật cổng quốc tế (700.000đ/MID/tháng) khi merchant có đủ doanh số thẻ quốc tế."
+                    "theo nguyên tắc tối ưu chi phí, chỉ nên bật cổng quốc tế (700.000đ/MID/tháng) khi merchant có đủ doanh số thẻ quốc tế."
                 ).strip()
 
         grounded_vpbank.append(

@@ -24,7 +24,7 @@
 
 ## 3. Chốt chặn Bảo mật & Xử lý Lỗi
 - `TenantFilter`: đối chiếu header `X-Active-Merchant-Id` với `{merchantId}` trên path — lệch trả **`403 Forbidden`**.
-- `ApprovalGuardService`: cấm tạo đề xuất cho ca `NONE` / `IN_TRANSIT` (`400`); với action `> 1.000.000 VND` hoặc `changes_books = true`, thiếu người duyệt 2 hoặc `approver_2 == approver_1` trả **`409 Conflict`**.
+- `ApprovalGuardService`: cấm tạo đề xuất cho ca `NONE` / `IN_TRANSIT` (`409 Conflict` — `IN_TRANSIT_LOCKED_409`); với action `> 1.000.000 VND` hoặc `changes_books = true`, thiếu người duyệt 2 hoặc `approver_2 == approver_1` trả **`409 Conflict`**.
 - `PiiMasker`: chạy trước khi gọi sang `ai/` (`AiServiceClient`) và trước khi ghi `audit_logs`; nếu `ai/` lỗi hoặc chưa chạy, dùng **Deterministic Fallback** để API không sập.
 
 ## 4. Yêu cầu Kiểm thử Bắt buộc (JUnit 5)

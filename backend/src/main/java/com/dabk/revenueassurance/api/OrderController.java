@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/merchants/{merchantId}/orders")
-@Tag(name = "Order Evidence & Approval", description = "Deterministic Order Detail, Masked Evidence & Maker-Checker Approval (MS3-01 / MS4-01)")
+@Tag(name = "Order Evidence & Approval", description = "Deterministic Order Detail, Masked Evidence & Maker-Checker Approval")
 public class OrderController {
 
     private final OrderEvidenceService orderEvidenceService;

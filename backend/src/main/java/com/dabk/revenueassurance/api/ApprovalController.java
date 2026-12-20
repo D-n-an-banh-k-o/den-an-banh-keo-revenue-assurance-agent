@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/merchants/{merchantId}/approvals")
-@Tag(name = "Approvals State Machine", description = "Multi-step Maker-Checker workflow PROPOSED -> PENDING_SECOND_APPROVAL -> APPROVED_SIMULATED (MS4-01)")
+@Tag(name = "Approvals State Machine", description = "Multi-step Maker-Checker workflow PROPOSED -> PENDING_SECOND_APPROVAL -> APPROVED_SIMULATED")
 public class ApprovalController {
 
     private final ApprovalGuardService approvalGuardService;

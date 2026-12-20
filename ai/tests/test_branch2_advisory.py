@@ -366,7 +366,7 @@ def test_hkd_mch002_no_ecompay_contradiction_and_s14_domestic_zero_fee(monkeypat
 
 
 def test_live_output_deterministic_grounding_s14_hkd_and_qr_aml(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify live LLM output is deterministically grounded for S14 fees, MS3-03A, HKD fit, and QR/AML."""
+    """Verify live LLM output is deterministically grounded for S14 fees, international gateway threshold, HKD fit, and QR/AML."""
     monkeypatch.setenv("GEMINI_API_KEY", "test-key-grounding")
 
     # Simulate an LLM that truncates EcomPay S14 fees, mislabels 01/08/2026 as [Assumption],
@@ -416,7 +416,7 @@ def test_live_output_deterministic_grounding_s14_hkd_and_qr_aml(monkeypatch: pyt
 
     monkeypatch.setattr(advisory_service.genai, "Client", _FakeClient)
 
-    # 1) SME with WEB + AML (MCH-018): S14 fees grounded, MS3-03A rule injected, QR fake-bill + AML injected, 01/08/2026 separated
+    # 1) SME with WEB + AML (MCH-018): S14 fees grounded, international gateway threshold injected, QR fake-bill + AML injected, 01/08/2026 separated
     resp_sme = client.post("/internal/channel-advice", json=_sample_mch018_payload())
     assert resp_sme.status_code == 200
     body_sme = resp_sme.json()

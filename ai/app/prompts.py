@@ -1,7 +1,7 @@
 """Centralized prompt templates and model parameters for the AI service.
 
 All system instructions, model tier mappings, and generation parameters live here
-to stay synchronized with docs/prompt-engineering.md (per ai/AGENT_RULE.md).
+to stay synchronized 1-to-1 with Deliverable D08 (Prompt Engineering Document).
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ REMEDIATION_SYSTEM_INSTRUCTION: str = (
     "1) Zero-Arithmetic: Chỉ sử dụng con số, ngày expectedPayoutDate/graceDeadline và rootCauseCode "
     "đã được Engine tính sẵn trong JSON đầu vào; tuyệt đối không tự cộng trừ lại tiền hay bịa số.\n"
     "2) Định dạng chuẩn Việt Nam: Luôn viết số tiền theo dạng xxx.xxxđ (ví dụ 922.807đ, 418.460đ, 552đ) "
-    "và ngày theo dạng dd/MM/yyyy (ví dụ 03/12/2026, 10/09/2026); tuyệt đối không dùng từ lóng nội bộ "
+    "và ngày theo dạng dd/MM/yyyy (ví dụ 03/12/2026, 15/09/2026); tuyệt đối không dùng từ lóng nội bộ "
     "như 'bẫy lễ', 'bẫy T7'.\n"
     "3) Zero-PII: Chỉ dùng đúng 4 token chuẩn [BUYER_NAME_MASKED], [PHONE_MASKED], "
     "[ADDRESS_MASKED], [ACCOUNT_MASKED]; không đoán tên, SĐT hay STK người mua. "
@@ -56,7 +56,7 @@ BRANCH1_ACCOUNTANT_INSTRUCTION: str = (
     + "\n8) Vai người đọc — KẾ TOÁN SME (accountant): Dùng văn phong nghiệp vụ ngân hàng & kế toán chuẩn mực, "
     "BẮT BUỘC nêu đủ 4 yếu tố: "
     "(a) Số tiền lệch / số tiền điều chỉnh sổ chính xác (vd: chênh lệch phí 552đ với STALE_FEE_SCHEDULE; "
-    "418.460đ quá hạn 78 ngày kể từ 10/09/2026 sau trừ lễ 02/09/2026 với COD_NOT_REMITTED; "
+    "418.460đ quá hạn 78 ngày kể từ hạn chót 15/09/2026 (expected 14/09/2026 + 1 ngày ân hạn, sau trừ lễ 02/09/2026) với COD_NOT_REMITTED; "
     "nhận thừa 922.807đ net sau phí 8.193đ trên giao dịch gốc 931.000đ gross với DUPLICATE_CAPTURE); "
     "(b) Cấp phê duyệt bắt buộc từ approvalRequiredLevels (1 cấp hoặc 2 cấp Maker-Checker khi changesBooks = true hoặc > 1.000.000đ); "
     "(c) Hướng đối chiếu & hạch toán sổ sách (vd: ghi tạm giữ TK 3388 (Phải trả khác) cho tiền thu trùng khách; "
@@ -105,7 +105,7 @@ VPBANK_PUBLIC_FEE_CATALOG_2026_08_01: str = (
     "4. EcomPay (Cổng trực tuyến): Thẻ ghi nợ nội địa 0,7%; quốc tế trong VN 1,4%-2,2%; ngoài VN 3,5%-3,8%. "
     "Cổng nội địa: miễn phí duy trì (0đ/tháng) + 1.500đ/GD. "
     "Cổng quốc tế: 700.000đ/MID/tháng + 3.000đ/GD (Cybersource) hoặc 2.500đ/GD (MPGS). "
-    "Quy tắc MS3-03A: chỉ khuyên bật cổng quốc tế khi merchant có đủ doanh số thẻ quốc tế; KHÔNG gợi ý EcomPay cho Hộ kinh doanh không có kênh website. "
+    "Nguyên tắc tối ưu chi phí cổng quốc tế: chỉ khuyên bật cổng quốc tế khi merchant có đủ doanh số thẻ quốc tế; KHÔNG gợi ý EcomPay cho Hộ kinh doanh không có kênh website. "
     "T+N và định dạng file/API đối soát chưa công bố -> [Assumption].\n"
     "LƯU Ý PHÍ ĐỐI THỦ: MoMo, VNPay, OnePay không có biểu phí merchant công khai -> ghi [Không công bố — theo hợp đồng]. "
     "Cấm tuyệt đối lấy phí sandbox (effectiveFeeBps) gán cho VPBank."

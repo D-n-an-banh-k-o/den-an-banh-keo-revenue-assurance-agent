@@ -9,7 +9,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { MERCHANT_OPTIONS } from '../mocks/dashboardMock';
+import { MERCHANT_OPTIONS } from '../constants/merchants';
 import type { MerchantId, MerchantOption, NavScreen, ViewMode } from '../types/revenue';
 
 interface AppShellProps {

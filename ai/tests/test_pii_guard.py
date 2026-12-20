@@ -191,7 +191,7 @@ def test_mask_free_text_phone_variants() -> None:
     samples = [
         "Khach goi tu 0912345678 hoi don",
         "Lien he +84987654321 gap gap",
-        "So da che 099***471 va 09x-xxx-xxxx",
+        "So da che 098***123 va 09x-xxx-xxxx",
         "So co khoang trang 091 234 5678",
     ]
     masked = mask_pii(samples)
@@ -199,14 +199,14 @@ def test_mask_free_text_phone_variants() -> None:
         assert TOKEN_PHONE in m
         assert "0912345678" not in m
         assert "84987654321" not in m
-        assert "099***471" not in m
+        assert "098***123" not in m
         assert "091 234 5678" not in m
     assert_zero_pii(masked)
 
 
 def test_mask_free_text_email_account_cccd_address() -> None:
     text = (
-        "Email: owner@shop.vn, STK 880000009973 tai Vietcombank, "
+        "Email: owner@shop.vn, STK 190012345678 tai Vietcombank, "
         "CCCD: 001099012345, giao tai Số 21, Hoàn Kiếm, Hà Nội."
     )
     masked = mask_pii(text)
@@ -216,7 +216,7 @@ def test_mask_free_text_email_account_cccd_address() -> None:
     assert TOKEN_ADDRESS in masked
     assert "Vietcombank" in masked
     assert "owner@shop.vn" not in masked
-    assert "880000009973" not in masked
+    assert "190012345678" not in masked
     assert "001099012345" not in masked
     assert_zero_pii(masked)
 
@@ -241,8 +241,8 @@ def test_preserve_order_codes_and_currency_amounts() -> None:
 
 def test_recursive_nested_structures_and_immutability() -> None:
     original = {
-        "merchant": {"merchant_id": "MCH-001", "mst": "0109100001"},
-        "orders": [{"customer_name": "Cao Khánh Linh", "nested": ("099***471",)}],
+        "merchant": {"merchant_id": "MCH-001", "mst": "0101234567"},
+        "orders": [{"customer_name": "Nguyen Minh Khang", "nested": ("098***123",)}],
     }
     snapshot = json.dumps(original, ensure_ascii=False)
     masked = mask_pii(original)
@@ -258,7 +258,7 @@ def test_fail_closed_detector_catches_unmasked_pii() -> None:
     dirty_payload = {
         "customer_name": "Nguyen Van A",
         "note": "Call 0912345678 or test@example.com",
-        "counterparty": "THACH MINH QUAN",
+        "counterparty": "TRAN HOANG NAM",
     }
     leaks = find_pii_leaks(dirty_payload)
     assert len(leaks) >= 4

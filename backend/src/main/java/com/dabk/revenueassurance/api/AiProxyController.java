@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/api/merchants/{merchantId}")
-@Tag(name = "AI Agent Proxy (Branch 1 & Branch 2)", description = "Controlled AI Tier-2 Proxy via Spring Boot (MS4-02)")
+@Tag(name = "AI Agent Proxy (Branch 1 & Branch 2)", description = "Controlled AI Tier-2 Proxy via Spring Boot")
 public class AiProxyController {
 
     private final AiProxyService aiProxyService;

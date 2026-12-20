@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/merchants/{merchantId}")
-@Tag(name = "Merchant KPI, Consent & Audit", description = "KPI Dashboard, Exceptions, Consent Checkpoint & Immutable Audit Logs (MS3-01 / MS4-01)")
+@Tag(name = "Merchant KPI, Consent & Audit", description = "KPI Dashboard, Exceptions, Consent Checkpoint & Immutable Audit Logs")
 public class MerchantController {
 
     private final MerchantKpiService merchantKpiService;
