@@ -67,9 +67,9 @@ export function AppShell({
   ];
 
   return (
-    <div className="min-h-screen flex flex-col overflow-x-clip bg-slate-100/70 text-slate-900 text-[15px]">
-      {/* Fixed Full-Width Top Header Bar */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white shadow-2xs">
+    <div className="min-h-screen flex flex-col overflow-x-clip bg-slate-100/70 text-slate-900 text-[15px] lg:h-screen lg:overflow-hidden">
+      {/* Full-Width Top Header Bar (sticky on mobile, fixed flex row on desktop so sidebar never overlaps even when header wraps) */}
+      <header className="sticky top-0 z-30 shrink-0 border-b border-slate-200 bg-white shadow-2xs lg:static">
         <div className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-3.5 lg:px-6">
           {/* Brand */}
           <div className="flex items-center gap-3 shrink-0">
@@ -168,10 +168,10 @@ export function AppShell({
         </div>
       </header>
 
-      {/* Body Layout: Substantial Left Sidebar + Balanced Main Content */}
-      <div className="flex w-full flex-1 flex-col lg:flex-row">
-        {/* Left Sidebar (sticky on desktop so navigation & guardrails stay visible on scroll) */}
-        <aside className="flex w-full shrink-0 flex-col justify-between gap-6 border-b border-slate-200 bg-white p-4 lg:sticky lg:top-[69px] lg:h-[calc(100vh-69px)] lg:w-72 lg:border-b-0 lg:border-r lg:overflow-y-auto">
+      {/* Body Layout: Independent scrollable Left Sidebar + Main Content on desktop */}
+      <div className="flex w-full flex-1 flex-col lg:min-h-0 lg:flex-row">
+        {/* Left Sidebar (immune to header wrapping at 1024px–1440px / 110%–150% zoom) */}
+        <aside className="flex w-full shrink-0 flex-col justify-between gap-6 border-b border-slate-200 bg-white p-4 lg:w-72 lg:border-b-0 lg:border-r lg:overflow-y-auto">
           <nav aria-label="Điều hướng chính">
             <ul className="space-y-2">
               {navItems.map((item) => {
@@ -221,7 +221,7 @@ export function AppShell({
         </aside>
 
         {/* Main Content Area */}
-        <main className="min-w-0 flex-1 p-5 lg:p-6">{children}</main>
+        <main className="min-w-0 flex-1 p-5 lg:overflow-y-auto lg:p-6">{children}</main>
       </div>
     </div>
   );

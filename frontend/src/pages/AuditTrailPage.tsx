@@ -21,7 +21,7 @@ export function AuditTrailPage({ logs }: AuditTrailPageProps) {
         !q ||
         item.targetId.toLowerCase().includes(q) ||
         item.logId.toLowerCase().includes(q) ||
-        item.evidenceSummary.toLowerCase().includes(q);
+        (item.evidenceSummary ?? '').toLowerCase().includes(q);
       return matchStatus && matchQuery;
     });
   }, [logs, statusFilter, searchQuery]);
@@ -147,7 +147,9 @@ export function AuditTrailPage({ logs }: AuditTrailPageProps) {
                       key={log.logId}
                       onClick={() => setSelectedLogId(log.logId)}
                       className={`cursor-pointer transition-colors ${
-                        isSelected ? 'bg-emerald-50/60' : 'hover:bg-slate-50'
+                        isSelected
+                          ? 'bg-emerald-50 border-l-4 border-l-emerald-600'
+                          : 'hover:bg-slate-50'
                       }`}
                     >
                       <td className="px-4 py-3 font-mono font-semibold text-slate-900">
@@ -206,6 +208,7 @@ export function AuditTrailPage({ logs }: AuditTrailPageProps) {
               </span>
               <button
                 type="button"
+                aria-expanded={showRawJson}
                 onClick={() => setShowRawJson((v) => !v)}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1 text-[12px] font-semibold text-slate-700 hover:bg-slate-100"
               >
@@ -221,13 +224,13 @@ export function AuditTrailPage({ logs }: AuditTrailPageProps) {
           </div>
 
           <div className="grid grid-cols-1 gap-3 text-[13px] md:grid-cols-3">
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+            <div className="min-w-0 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
               <div className="text-[12px] font-medium text-slate-500">Người duyệt 1 / 2</div>
               <div className="mt-1 font-semibold text-slate-900">{activeLog.approverSummary}</div>
               <div className="mt-0.5 text-[12px] text-slate-500">Thời điểm: {activeLog.timestamp}</div>
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+            <div className="min-w-0 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
               <div className="text-[12px] font-medium text-slate-500">Kiểm soát &amp; Chốt chặn</div>
               <div className="mt-1 font-semibold text-slate-900">{activeLog.controlNote}</div>
               <div className="mt-0.5 text-[12px] text-slate-500">
@@ -235,7 +238,7 @@ export function AuditTrailPage({ logs }: AuditTrailPageProps) {
               </div>
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+            <div className="min-w-0 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
               <div className="text-[12px] font-medium text-slate-500">Chứng từ gốc (evidence_records)</div>
               <div className="mt-1 font-mono text-[12px] font-semibold text-slate-800 break-words">
                 {activeLog.evidenceSummary}
@@ -245,7 +248,7 @@ export function AuditTrailPage({ logs }: AuditTrailPageProps) {
 
           {showRawJson && (
             <pre className="rounded-lg border border-slate-800 bg-slate-900 p-3.5 text-[12px] leading-relaxed text-emerald-300 font-mono overflow-x-auto">
-              {JSON.stringify(activeLog.rawJson, null, 2)}
+              {JSON.stringify(sanitizeUiPayload(activeLog.rawJson ?? {}), null, 2)}
             </pre>
           )}
         </section>

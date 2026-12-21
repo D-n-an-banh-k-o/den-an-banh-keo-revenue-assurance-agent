@@ -139,11 +139,11 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
             <h2 className="text-[14px] font-bold text-red-900">GIỎ ĐỎ — P1</h2>
           </div>
           <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-[13px] font-semibold text-red-800">
-            Tiền khách #1
+            {redOrders.length} đơn • Tiền khách #1
           </span>
         </div>
 
-        <div className="flex max-h-[540px] flex-1 flex-col gap-3 overflow-y-auto p-4">
+        <div className="flex flex-1 flex-col gap-3 p-4 xl:max-h-[min(540px,calc(100vh-360px))] xl:overflow-y-auto">
           {redOrders.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center">
               <CheckCircle2 className="h-6 w-6 text-emerald-600" aria-hidden="true" />
@@ -206,7 +206,7 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
           </span>
         </div>
 
-        <div className="flex max-h-[540px] flex-1 flex-col gap-3 overflow-y-auto p-4">
+        <div className="flex flex-1 flex-col gap-3 p-4 xl:max-h-[min(540px,calc(100vh-360px))] xl:overflow-y-auto">
           {yellowOrders.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center text-[13px] text-slate-500">
               Không có đơn quá hạn hoặc lệch sổ sách.
@@ -271,11 +271,11 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
             <h2 className="text-[14px] font-bold text-emerald-950">GIỎ XANH — P4</h2>
           </div>
           <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[13px] font-semibold text-emerald-900">
-            IN_TRANSIT
+            {greenOrders.length} đơn • IN_TRANSIT
           </span>
         </div>
 
-        <div className="flex max-h-[540px] flex-1 flex-col gap-3 overflow-y-auto p-4">
+        <div className="flex flex-1 flex-col gap-3 p-4 xl:max-h-[min(540px,calc(100vh-360px))] xl:overflow-y-auto">
           {greenOrders.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center text-[13px] text-slate-500">
               Không có đơn đang chờ quyết toán.
