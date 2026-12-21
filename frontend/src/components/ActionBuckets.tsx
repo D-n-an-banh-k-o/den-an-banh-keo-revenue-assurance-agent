@@ -130,7 +130,7 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
 
   // Chế độ Kế toán (Màn 1A): 3 Giỏ Hành động song song (Đỏ P1 / Vàng P2–P3 / Xanh IN_TRANSIT)
   return (
-    <section aria-label="3 Giỏ Hành động" className="grid flex-1 grid-cols-1 gap-4 xl:grid-cols-3">
+    <section aria-label="3 Giỏ Hành động" className="grid flex-1 grid-cols-1 items-start gap-4 xl:grid-cols-3">
       {/* GIỎ ĐỎ — P1 (Customer-Money-First, luôn ghim đầu) */}
       <div className="flex flex-col rounded-xl border border-red-200 bg-white">
         <div className="flex items-center justify-between border-b border-red-100 bg-red-50/70 px-4 py-3 rounded-t-xl">
@@ -143,7 +143,7 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
           </span>
         </div>
 
-        <div className="flex flex-1 flex-col gap-3 p-4">
+        <div className="flex max-h-[540px] flex-1 flex-col gap-3 overflow-y-auto p-4">
           {redOrders.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center">
               <CheckCircle2 className="h-6 w-6 text-emerald-600" aria-hidden="true" />
@@ -206,7 +206,7 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
           </span>
         </div>
 
-        <div className="flex flex-1 flex-col gap-3 p-4">
+        <div className="flex max-h-[540px] flex-1 flex-col gap-3 overflow-y-auto p-4">
           {yellowOrders.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center text-[13px] text-slate-500">
               Không có đơn quá hạn hoặc lệch sổ sách.
@@ -275,7 +275,7 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
           </span>
         </div>
 
-        <div className="flex flex-1 flex-col gap-3 p-4">
+        <div className="flex max-h-[540px] flex-1 flex-col gap-3 overflow-y-auto p-4">
           {greenOrders.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center text-[13px] text-slate-500">
               Không có đơn đang chờ quyết toán.

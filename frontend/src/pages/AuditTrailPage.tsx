@@ -1,4 +1,4 @@
-import { Download, Lock, Search, ShieldCheck } from 'lucide-react';
+import { ChevronDown, ChevronUp, Code2, Download, Lock, Search, ShieldCheck } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { AuditEventStatus, AuditLogEntry } from '../types/revenue';
 import { sanitizeUiPayload } from '../utils/piiGuard';
@@ -11,6 +11,7 @@ export function AuditTrailPage({ logs }: AuditTrailPageProps) {
   const [statusFilter, setStatusFilter] = useState<'ALL' | AuditEventStatus>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedLogId, setSelectedLogId] = useState<string | null>(logs[0]?.logId ?? null);
+  const [showRawJson, setShowRawJson] = useState(false);
 
   const filteredLogs = useMemo(() => {
     return logs.filter((item) => {
@@ -177,14 +178,77 @@ export function AuditTrailPage({ logs }: AuditTrailPageProps) {
         </div>
       </div>
 
-      {/* Bottom Read-Only Masked JSON Preview */}
+      {/* Bottom Read-Only Structured Audit Detail (Collapsed Raw JSON on demand) */}
       {activeLog && (
-        <div className="rounded-xl border border-slate-800 bg-slate-900 p-4 text-[13px] text-emerald-300 font-mono overflow-x-auto">
-          <div className="mb-1 text-slate-400">
-            JSON READ-ONLY ({activeLog.logId} — Không có API PUT/DELETE):
+        <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="font-mono text-[14px] font-bold text-slate-900">
+                {activeLog.logId}
+              </span>
+              <span className="text-slate-300">•</span>
+              <span className="font-mono text-[13px] font-semibold text-slate-700">
+                Đối tượng: {activeLog.targetId}
+              </span>
+              <span
+                className={`inline-block rounded-full px-2.5 py-0.5 text-[13px] font-semibold ${getStatusBadgeClass(
+                  activeLog.status,
+                )}`}
+              >
+                {activeLog.statusLabel} ({activeLog.status})
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2.5 py-1 text-[12px] font-medium text-slate-600">
+                <Lock className="h-3.5 w-3.5 text-purple-700" aria-hidden="true" />
+                <span>Chỉ đọc (Không PUT/DELETE)</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowRawJson((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1 text-[12px] font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{showRawJson ? 'Ẩn JSON gốc' : 'Xem JSON gốc'}</span>
+                {showRawJson ? (
+                  <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+              </button>
+            </div>
           </div>
-          <code>{JSON.stringify(activeLog.rawJson)}</code>
-        </div>
+
+          <div className="grid grid-cols-1 gap-3 text-[13px] md:grid-cols-3">
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+              <div className="text-[12px] font-medium text-slate-500">Người duyệt 1 / 2</div>
+              <div className="mt-1 font-semibold text-slate-900">{activeLog.approverSummary}</div>
+              <div className="mt-0.5 text-[12px] text-slate-500">Thời điểm: {activeLog.timestamp}</div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+              <div className="text-[12px] font-medium text-slate-500">Kiểm soát &amp; Chốt chặn</div>
+              <div className="mt-1 font-semibold text-slate-900">{activeLog.controlNote}</div>
+              <div className="mt-0.5 text-[12px] text-slate-500">
+                Merchant: <span className="font-mono">{activeLog.merchantId}</span> • Zero-PII
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+              <div className="text-[12px] font-medium text-slate-500">Chứng từ gốc (evidence_records)</div>
+              <div className="mt-1 font-mono text-[12px] font-semibold text-slate-800 break-words">
+                {activeLog.evidenceSummary}
+              </div>
+            </div>
+          </div>
+
+          {showRawJson && (
+            <pre className="rounded-lg border border-slate-800 bg-slate-900 p-3.5 text-[12px] leading-relaxed text-emerald-300 font-mono overflow-x-auto">
+              {JSON.stringify(activeLog.rawJson, null, 2)}
+            </pre>
+          )}
+        </section>
       )}
     </div>
   );
