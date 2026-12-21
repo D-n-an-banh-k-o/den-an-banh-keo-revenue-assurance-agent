@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
@@ -33,9 +34,13 @@ public class TenantFilter extends OncePerRequestFilter {
     private static final Pattern MERCHANT_PATH_PATTERN = Pattern.compile("^/api/merchants/([^/]+)(?:/.*)?$");
 
     private final ObjectMapper objectMapper;
+    private final boolean requireJwt;
 
-    public TenantFilter(ObjectMapper objectMapper) {
+    public TenantFilter(
+            ObjectMapper objectMapper,
+            @Value("${app.auth.require-jwt:true}") boolean requireJwt) {
         this.objectMapper = objectMapper;
+        this.requireJwt = requireJwt;
     }
 
     @Override
@@ -112,14 +117,32 @@ public class TenantFilter extends OncePerRequestFilter {
             return;
         }
 
-        if (requestedMerchantId.isEmpty() || activeMerchantId.isEmpty() || !activeMerchantId.equals(requestedMerchantId)) {
+        if (requestedMerchantId.isEmpty()) {
+            writeForbidden(response, activeMerchantId, requestedMerchantId,
+                    "403 Forbidden: Mã merchant trên đường dẫn không hợp lệ.");
+            return;
+        }
+        // In strict JWT mode, header is optional; if explicitly supplied, it still must match path merchantId.
+        // In legacy test mode (require-jwt=false), header X-Active-Merchant-Id is strictly mandatory.
+        if (!requireJwt) {
+            if (activeMerchantId.isEmpty() || !activeMerchantId.equals(requestedMerchantId)) {
+                writeForbidden(
+                        response,
+                        activeMerchantId,
+                        requestedMerchantId,
+                        "403 Forbidden: Truy cập chéo bị chặn. Header X-Active-Merchant-Id ("
+                                + (activeMerchantId.isEmpty() ? "MISSING" : activeMerchantId)
+                                + ") không khớp merchant đang truy vấn (" + requestedMerchantId + ")."
+                );
+                return;
+            }
+        } else if (!activeMerchantId.isEmpty() && !activeMerchantId.equals(requestedMerchantId)) {
             writeForbidden(
                     response,
                     activeMerchantId,
                     requestedMerchantId,
                     "403 Forbidden: Truy cập chéo bị chặn. Header X-Active-Merchant-Id ("
-                            + (activeMerchantId.isEmpty() ? "MISSING" : activeMerchantId)
-                            + ") không khớp merchant đang truy vấn (" + requestedMerchantId + ")."
+                            + activeMerchantId + ") không khớp merchant đang truy vấn (" + requestedMerchantId + ")."
             );
             return;
         }

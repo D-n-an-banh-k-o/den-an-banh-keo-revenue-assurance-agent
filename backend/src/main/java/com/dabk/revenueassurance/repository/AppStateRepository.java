@@ -340,6 +340,11 @@ public class AppStateRepository {
             case "CONSENT_GRANTED" -> "Đã cấp quyền Consent";
             case "CONSENT_REVOKED" -> "Đã rút lại Consent";
             case "AI_DRAFT" -> "AI tạo bản nháp";
+            case "AUTH_REGISTERED" -> "Đăng ký tài khoản";
+            case "AUTH_LOGIN" -> "Đăng nhập JWT";
+            case "AUTH_REFRESH_REUSE_REVOKED" -> "Thu hồi phiên (Reuse Attack)";
+            case "AUTH_LOGOUT_REVOKED" -> "Đăng xuất & thu hồi token";
+            case "AUTH_REVOKE_ALL" -> "Thu hồi toàn bộ thiết bị";
             default -> eventType;
         };
     }

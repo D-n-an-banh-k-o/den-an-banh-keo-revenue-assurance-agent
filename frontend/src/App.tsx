@@ -2,17 +2,25 @@ import { AlertTriangle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
   ApiClientError,
+  USE_MOCK_API,
+  clearAuthMemory,
   fetchAuditLogs,
   fetchChannelAdvisory,
   fetchConsentStatus,
   fetchMerchantDashboard,
   fetchOrderDetail,
+  logoutAllApi,
+  logoutApi,
+  refreshSessionApi,
+  setUnauthorizedHandler,
 } from './api/apiClient';
 import { AppShell } from './components/AppShell';
 import { AuditTrailPage } from './pages/AuditTrailPage';
 import { ChannelAdvisoryPage } from './pages/ChannelAdvisoryPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { LoginPage } from './pages/LoginPage';
 import { OrderDetailPage } from './pages/OrderDetailPage';
+import type { AuthTokenResponse, AuthUser } from './types/auth';
 import type {
   AuditLogEntry,
   ChannelAdvisoryData,
@@ -25,6 +33,9 @@ import type {
 import { sanitizeUiPayload } from './utils/piiGuard';
 
 export function App() {
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [checkingAuth, setCheckingAuth] = useState<boolean>(!USE_MOCK_API);
+  const [authBannerError, setAuthBannerError] = useState<string | null>(null);
   const [activeMerchantId, setActiveMerchantId] = useState<MerchantId>('MCH-018');
   const [viewMode, setViewMode] = useState<ViewMode>('accountant');
   const [activeNav, setActiveNav] = useState<NavScreen>('dashboard');
@@ -41,7 +52,53 @@ export function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
 
+  const applySession = (session: AuthTokenResponse) => {
+    setAuthUser(session.user);
+    setAuthBannerError(null);
+    setActiveMerchantId(session.user.merchantId);
+    setViewMode(session.user.role === 'OWNER' ? 'owner' : 'accountant');
+    setActiveNav('dashboard');
+    setSelectedOrderId(null);
+    setErrorMsg(null);
+  };
+
   useEffect(() => {
+    setUnauthorizedHandler((msg) => {
+      setAuthUser(null);
+      setDashboard(null);
+      setChannelAdvisory(null);
+      setOrderDetail(null);
+      setAuthBannerError(msg ?? 'Phiên đăng nhập đã hết hạn hoặc bị thu hồi.');
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
+
+  useEffect(() => {
+    if (USE_MOCK_API) {
+      setCheckingAuth(false);
+      return;
+    }
+    let cancelled = false;
+    void refreshSessionApi()
+      .then((session) => {
+        if (!cancelled && session) {
+          applySession(session);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setCheckingAuth(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!USE_MOCK_API && !authUser) {
+      return;
+    }
     let cancelled = false;
     setLoading(true);
     setErrorMsg(null);
@@ -86,10 +143,10 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [activeMerchantId, viewMode]);
+  }, [activeMerchantId, viewMode, authUser]);
 
   useEffect(() => {
-    if (!selectedOrderId) {
+    if (!selectedOrderId || (!USE_MOCK_API && !authUser)) {
       setOrderDetail(null);
       return;
     }
@@ -139,7 +196,39 @@ export function App() {
     }
   };
 
+  const handleLogout = async () => {
+    await logoutApi();
+    clearAuthMemory();
+    setAuthUser(null);
+    setDashboard(null);
+    setChannelAdvisory(null);
+    setOrderDetail(null);
+    setAuthBannerError(null);
+  };
+
+  const handleLogoutAll = async () => {
+    await logoutAllApi();
+    clearAuthMemory();
+    setAuthUser(null);
+    setDashboard(null);
+    setChannelAdvisory(null);
+    setOrderDetail(null);
+    setAuthBannerError('Đã thu hồi toàn bộ phiên đăng nhập trên tất cả thiết bị.');
+  };
+
   const currentAuditLogs = auditLogsByMerchant[activeMerchantId] ?? [];
+
+  if (checkingAuth) {
+    return (
+      <div className="min-h-screen bg-slate-100 flex items-center justify-center text-[14px] text-slate-600">
+        Đang kiểm tra phiên đăng nhập...
+      </div>
+    );
+  }
+
+  if (!USE_MOCK_API && !authUser) {
+    return <LoginPage bannerError={authBannerError} onAuthenticated={applySession} />;
+  }
 
   return (
     <AppShell
@@ -149,6 +238,9 @@ export function App() {
         setActiveMerchantId(id);
         setSelectedOrderId(null);
       }}
+      authUser={authUser}
+      onLogout={() => void handleLogout()}
+      onLogoutAll={() => void handleLogoutAll()}
       viewMode={viewMode}
       onChangeViewMode={setViewMode}
       activeNav={activeNav}

@@ -97,3 +97,10 @@
 - [ ] Xây dựng `OrderDetailPage.tsx` & `OrderTimeline.tsx` trình diễn **`ORD-00047`**, **`ORD-00373`**, **`ORD-02186`** + Copilot giải thích.
 - [ ] Xây dựng `ApprovalModal.tsx` (Maker-Checker 1–2 cấp), `ConsentBanner.tsx` và `VpbankCompare.tsx` (Mục 6.3).
 
+## Giai đoạn 5 (Branch `feature/auth-jwt-rotation`): Auth User/Password, JWT Rotation & Revocation
+- [x] Tách nhánh `feature/auth-jwt-rotation` từ `main` (`5a8b7c9`) và viết SDD [docs/AUTH_JWT_SDD.md](AUTH_JWT_SDD.md) (Spring Security `SecurityConfig` + `@PreAuthorize`).
+- [x] Backend (`pom.xml` `spring-boot-starter-security`, `V3__auth_jwt.sql`, `SecurityConfig`, `@PreAuthorize` trên Controllers, `JwtTokenService`, `PasswordHashService`, `JwtAuthFilter`, `AuthRepository`, `AuthService`, `AuthController`, `CorsConfig`, `GlobalExceptionHandler`).
+- [x] Frontend (`auth.ts`, `LoginPage.tsx`, `apiClient.ts` memory token + single-flight refresh, `AppShell.tsx` / `App.tsx` logout & revoke all).
+- [x] Kiểm thử (`AuthJwtRotationTest` 3/3 + toàn bộ **23/23 JUnit 5 PASS** + `tsc -b && vite build` PASS `3.33s`).
+
+

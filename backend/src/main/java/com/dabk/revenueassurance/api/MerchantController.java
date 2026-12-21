@@ -11,6 +11,7 @@ import com.dabk.revenueassurance.service.MerchantKpiService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -35,6 +36,7 @@ public class MerchantController {
     }
 
     @GetMapping("/dashboard")
+    @PreAuthorize("hasAnyRole('OWNER','ACCOUNTANT','CHECKER') and #merchantId == authentication.principal.merchantId")
     @Operation(summary = "KPI Dashboard, 3 Action Buckets & Non-Sales Separation (requires matching X-Active-Merchant-Id)")
     public MerchantDashboardResponse getDashboard(
             @PathVariable String merchantId,
@@ -43,6 +45,7 @@ public class MerchantController {
     }
 
     @GetMapping("/exceptions")
+    @PreAuthorize("hasAnyRole('OWNER','ACCOUNTANT','CHECKER') and #merchantId == authentication.principal.merchantId")
     @Operation(summary = "Prioritized exception queue (P1 Customer Money first, IN_TRANSIT separated) with masked evidence_records")
     public MerchantExceptionListResponse getExceptions(
             @PathVariable String merchantId,
@@ -54,12 +57,14 @@ public class MerchantController {
     }
 
     @GetMapping("/consent")
+    @PreAuthorize("hasAnyRole('OWNER','ACCOUNTANT') and #merchantId == authentication.principal.merchantId")
     @Operation(summary = "Get current Consent Checkpoint status (default NOT_GRANTED)")
     public ConsentStatusResponseDto getConsentStatus(@PathVariable String merchantId) {
         return consentService.getConsentStatus(merchantId);
     }
 
     @PostMapping("/consent")
+    @PreAuthorize("hasRole('OWNER') and #merchantId == authentication.principal.merchantId")
     @Operation(summary = "Grant or revoke Consent Checkpoint (Luật 91/2025 & NĐ 356/2025, explicit opt-in required)")
     public ConsentStatusResponseDto updateConsent(
             @PathVariable String merchantId,
@@ -68,12 +73,14 @@ public class MerchantController {
     }
 
     @GetMapping("/verified-revenue")
+    @PreAuthorize("hasAnyRole('OWNER','ACCOUNTANT') and #merchantId == authentication.principal.merchantId")
     @Operation(summary = "Export Verified Revenue summary (blocked with 403 CONSENT_REQUIRED_403 until consent is granted)")
     public VerifiedRevenueResponseDto getVerifiedRevenue(@PathVariable String merchantId) {
         return consentService.getVerifiedRevenue(merchantId);
     }
 
     @GetMapping("/audit-logs")
+    @PreAuthorize("hasAnyRole('OWNER','ACCOUNTANT','CHECKER') and #merchantId == authentication.principal.merchantId")
     @Operation(summary = "Read-only immutable INSERT-only Audit Trail filtered by merchantId (0% PII)")
     public List<AuditLogEntryDto> getAuditLogs(
             @PathVariable String merchantId,

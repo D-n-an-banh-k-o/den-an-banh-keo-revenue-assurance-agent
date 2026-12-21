@@ -4,6 +4,7 @@ import {
   MOCK_CHANNEL_ADVISORY,
   MOCK_ORDER_DETAILS,
 } from '../mocks/screensMock';
+import type { AuthTokenResponse, LoginPayload, RegisterPayload } from '../types/auth';
 import type {
   ApprovalActionResponse,
   AuditLogEntry,
@@ -21,7 +22,24 @@ import { sanitizeUiPayload } from '../utils/piiGuard';
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) || 'http://localhost:8080';
 // Live Spring Boot (:8080) + FastAPI AI (:8001) by default; opt-in mock only via VITE_USE_MOCK=true
-const USE_MOCK = (import.meta.env.VITE_USE_MOCK as string | undefined) === 'true';
+export const USE_MOCK_API = (import.meta.env.VITE_USE_MOCK as string | undefined) === 'true';
+
+// Keep Access JWT strictly in memory (never localStorage) to mitigate XSS token theft
+let accessTokenMemory: string | null = null;
+let inflightRefresh: Promise<AuthTokenResponse | null> | null = null;
+let onUnauthorizedHandler: ((message?: string) => void) | null = null;
+
+export function setUnauthorizedHandler(handler: ((message?: string) => void) | null): void {
+  onUnauthorizedHandler = handler;
+}
+
+export function clearAuthMemory(): void {
+  accessTokenMemory = null;
+}
+
+export function getAccessToken(): string | null {
+  return accessTokenMemory;
+}
 
 export class ApiClientError extends Error {
   readonly status: number;
@@ -50,15 +68,153 @@ async function parseErrorBody(response: Response): Promise<{ message?: string; c
 }
 
 /**
- * Fetches merchant dashboard from Spring Boot (:8080) with strict Tenant Isolation
- * (X-Active-Merchant-Id must match URL path merchantId -> otherwise 403 Forbidden).
+ * Single-flight refresh lock so concurrent 401 responses trigger at most one
+ * /api/auth/refresh call (prevents false refresh token reuse detection).
+ */
+export async function refreshSessionApi(): Promise<AuthTokenResponse | null> {
+  if (USE_MOCK_API) {
+    return null;
+  }
+  if (inflightRefresh) {
+    return inflightRefresh;
+  }
+  inflightRefresh = (async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      if (!res.ok) {
+        accessTokenMemory = null;
+        return null;
+      }
+      const data = sanitizeUiPayload((await res.json()) as AuthTokenResponse);
+      accessTokenMemory = data.accessToken;
+      return data;
+    } catch {
+      accessTokenMemory = null;
+      return null;
+    } finally {
+      inflightRefresh = null;
+    }
+  })();
+  return inflightRefresh;
+}
+
+export async function loginApi(payload: LoginPayload): Promise<AuthTokenResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await parseErrorBody(res);
+    throw new ApiClientError(err.message ?? `Đăng nhập thất bại (${res.status})`, res.status, undefined, err.code);
+  }
+  const data = sanitizeUiPayload((await res.json()) as AuthTokenResponse);
+  accessTokenMemory = data.accessToken;
+  return data;
+}
+
+export async function registerApi(payload: RegisterPayload): Promise<AuthTokenResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/register`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await parseErrorBody(res);
+    throw new ApiClientError(err.message ?? `Đăng ký thất bại (${res.status})`, res.status, undefined, err.code);
+  }
+  const data = sanitizeUiPayload((await res.json()) as AuthTokenResponse);
+  accessTokenMemory = data.accessToken;
+  return data;
+}
+
+export async function logoutApi(): Promise<void> {
+  try {
+    await fetch(`${API_BASE_URL}/api/auth/logout`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(accessTokenMemory ? { Authorization: `Bearer ${accessTokenMemory}` } : {}),
+      },
+    });
+  } finally {
+    accessTokenMemory = null;
+  }
+}
+
+export async function logoutAllApi(): Promise<void> {
+  try {
+    await fetch(`${API_BASE_URL}/api/auth/logout-all`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(accessTokenMemory ? { Authorization: `Bearer ${accessTokenMemory}` } : {}),
+      },
+    });
+  } finally {
+    accessTokenMemory = null;
+  }
+}
+
+async function authorizedFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const buildHeaders = (): Record<string, string> => {
+    const base: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...(init.headers as Record<string, string> | undefined),
+    };
+    if (accessTokenMemory) {
+      base['Authorization'] = `Bearer ${accessTokenMemory}`;
+    }
+    return base;
+  };
+
+  let response = await fetch(url, {
+    ...init,
+    credentials: 'include',
+    headers: buildHeaders(),
+  });
+
+  if (response.status === 401) {
+    const refreshed = await refreshSessionApi();
+    if (refreshed) {
+      response = await fetch(url, {
+        ...init,
+        credentials: 'include',
+        headers: buildHeaders(),
+      });
+    } else {
+      const err = await parseErrorBody(response);
+      accessTokenMemory = null;
+      onUnauthorizedHandler?.(err.message ?? 'Phiên đăng nhập đã hết hạn hoặc bị thu hồi.');
+      throw new ApiClientError(
+        err.message ?? '401 Unauthorized: Phiên đăng nhập đã hết hạn hoặc bị thu hồi.',
+        401,
+        undefined,
+        err.code ?? 'UNAUTHORIZED_401',
+      );
+    }
+  }
+
+  return response;
+}
+
+/**
+ * Fetches merchant dashboard from Spring Boot (:8080) with strict Tenant Isolation.
  */
 export async function fetchMerchantDashboard(
   requestedMerchantId: MerchantId,
   activeMerchantId: MerchantId,
   viewMode: ViewMode,
 ): Promise<MerchantDashboardData> {
-  if (USE_MOCK) {
+  if (USE_MOCK_API) {
     if (requestedMerchantId !== activeMerchantId) {
       const errPayload: TenantForbiddenError = {
         status: 403,
@@ -73,12 +229,11 @@ export async function fetchMerchantDashboard(
     return sanitizeUiPayload(data);
   }
 
-  const response = await fetch(
+  const response = await authorizedFetch(
     `${API_BASE_URL}/api/merchants/${encodeURIComponent(requestedMerchantId)}/dashboard?view_mode=${viewMode}`,
     {
       method: 'GET',
       headers: {
-        'Content-Type': 'application/json',
         'X-Active-Merchant-Id': activeMerchantId,
       },
     },
@@ -102,7 +257,7 @@ export async function fetchOrderDetail(
   merchantId: MerchantId,
   orderId: string,
 ): Promise<OrderDetailData> {
-  if (USE_MOCK) {
+  if (USE_MOCK_API) {
     const found = MOCK_ORDER_DETAILS[orderId];
     if (!found) {
       throw new ApiClientError(`404 Not Found: Không tìm thấy đơn hàng ${orderId}.`, 404);
@@ -115,11 +270,10 @@ export async function fetchOrderDetail(
     }
     return sanitizeUiPayload(found);
   }
-  const response = await fetch(
+  const response = await authorizedFetch(
     `${API_BASE_URL}/api/merchants/${encodeURIComponent(merchantId)}/orders/${encodeURIComponent(orderId)}`,
     {
       headers: {
-        'Content-Type': 'application/json',
         'X-Active-Merchant-Id': merchantId,
       },
     },
@@ -136,15 +290,14 @@ export async function fetchOrderAiExplain(
   orderId: string,
   viewMode: ViewMode,
 ): Promise<OrderAiExplainResponse | null> {
-  if (USE_MOCK) {
+  if (USE_MOCK_API) {
     return null;
   }
-  const response = await fetch(
+  const response = await authorizedFetch(
     `${API_BASE_URL}/api/merchants/${encodeURIComponent(merchantId)}/orders/${encodeURIComponent(orderId)}/explain?view_mode=${viewMode}`,
     {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
         'X-Active-Merchant-Id': merchantId,
       },
     },
@@ -160,15 +313,14 @@ export async function approveOrderApi(
   orderId: string,
   payload: { approver1: string; approver2?: string; note?: string },
 ): Promise<ApprovalActionResponse> {
-  if (USE_MOCK) {
+  if (USE_MOCK_API) {
     throw new ApiClientError('Mock mode', 404);
   }
-  const response = await fetch(
+  const response = await authorizedFetch(
     `${API_BASE_URL}/api/merchants/${encodeURIComponent(merchantId)}/orders/${encodeURIComponent(orderId)}/approve`,
     {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
         'X-Active-Merchant-Id': merchantId,
       },
       body: JSON.stringify({
@@ -191,20 +343,18 @@ export async function approveOrderApi(
 }
 
 export async function fetchAuditLogs(merchantId: MerchantId): Promise<AuditLogEntry[]> {
-  if (USE_MOCK) {
+  if (USE_MOCK_API) {
     return sanitizeUiPayload(INITIAL_AUDIT_LOGS[merchantId] ?? []);
   }
-  const response = await fetch(
+  const response = await authorizedFetch(
     `${API_BASE_URL}/api/merchants/${encodeURIComponent(merchantId)}/audit-logs`,
     {
       headers: {
-        'Content-Type': 'application/json',
         'X-Active-Merchant-Id': merchantId,
       },
     },
   );
   if (response.status === 404) {
-    // Graceful fallback before MS4-01 (PR #8) merges /audit-logs
     return [];
   }
   if (!response.ok) {
@@ -215,14 +365,13 @@ export async function fetchAuditLogs(merchantId: MerchantId): Promise<AuditLogEn
 }
 
 export async function fetchChannelAdvisory(merchantId: MerchantId): Promise<ChannelAdvisoryData> {
-  if (USE_MOCK) {
+  if (USE_MOCK_API) {
     return sanitizeUiPayload(MOCK_CHANNEL_ADVISORY[merchantId] ?? MOCK_CHANNEL_ADVISORY['MCH-018']);
   }
-  const response = await fetch(
+  const response = await authorizedFetch(
     `${API_BASE_URL}/api/merchants/${encodeURIComponent(merchantId)}/channel-recommendation`,
     {
       headers: {
-        'Content-Type': 'application/json',
         'X-Active-Merchant-Id': merchantId,
       },
     },
@@ -235,14 +384,13 @@ export async function fetchChannelAdvisory(merchantId: MerchantId): Promise<Chan
 }
 
 export async function fetchConsentStatus(merchantId: MerchantId): Promise<ConsentStatusResponse | null> {
-  if (USE_MOCK) {
+  if (USE_MOCK_API) {
     return null;
   }
-  const response = await fetch(
+  const response = await authorizedFetch(
     `${API_BASE_URL}/api/merchants/${encodeURIComponent(merchantId)}/consent`,
     {
       headers: {
-        'Content-Type': 'application/json',
         'X-Active-Merchant-Id': merchantId,
       },
     },
@@ -257,15 +405,14 @@ export async function updateConsentApi(
   merchantId: MerchantId,
   payload: { granted: boolean; consentedBy: string; explicitConfirmed: boolean; purpose?: string },
 ): Promise<ConsentStatusResponse> {
-  if (USE_MOCK) {
+  if (USE_MOCK_API) {
     throw new ApiClientError('Mock mode', 404);
   }
-  const response = await fetch(
+  const response = await authorizedFetch(
     `${API_BASE_URL}/api/merchants/${encodeURIComponent(merchantId)}/consent`,
     {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
         'X-Active-Merchant-Id': merchantId,
       },
       body: JSON.stringify({
@@ -284,14 +431,13 @@ export async function updateConsentApi(
 }
 
 export async function fetchVerifiedRevenueApi(merchantId: MerchantId): Promise<VerifiedRevenueResponse> {
-  if (USE_MOCK) {
+  if (USE_MOCK_API) {
     throw new ApiClientError('403 CONSENT_REQUIRED_403 (Mock)', 403, undefined, 'CONSENT_REQUIRED_403');
   }
-  const response = await fetch(
+  const response = await authorizedFetch(
     `${API_BASE_URL}/api/merchants/${encodeURIComponent(merchantId)}/verified-revenue`,
     {
       headers: {
-        'Content-Type': 'application/json',
         'X-Active-Merchant-Id': merchantId,
       },
     },

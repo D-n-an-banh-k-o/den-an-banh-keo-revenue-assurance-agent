@@ -17,3 +17,10 @@ app:
   app-state-db-path: ${APP_STATE_DB_PATH:../output/app_state.sqlite}
   extract-output-path: ${EXTRACT_OUTPUT_PATH:../output/raw-demo-orders-extract.xlsx}
   practice-set-path: ${PRACTICE_SET_PATH:../../../H4B S1_Round 2_Topic 2_dataset/ai-merchant-revenue-assurance/practice_set/practice_t2_payouts.csv}
+  auth:
+    require-jwt: ${AUTH_REQUIRE_JWT:true}
+    jwt-secret: ${JWT_SECRET:dabk-dev-jwt-secret-change-in-production-32chars-minimum-2026}
+    access-ttl-seconds: ${AUTH_ACCESS_TTL_SECONDS:900}
+    refresh-ttl-seconds: ${AUTH_REFRESH_TTL_SECONDS:604800}
+    demo-password: ${AUTH_DEMO_PASSWORD:DabkDemo@2026}
+    invite-prefix: ${AUTH_INVITE_PREFIX:DABK-}

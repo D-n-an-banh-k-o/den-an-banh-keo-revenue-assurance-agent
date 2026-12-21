@@ -4,18 +4,24 @@ import {
   BookOpenCheck,
   ChevronDown,
   Lock,
+  LogOut,
+  ShieldAlert,
   ShieldCheck,
   Store,
   UserCheck,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { MERCHANT_OPTIONS } from '../mocks/dashboardMock';
+import type { AuthUser } from '../types/auth';
 import type { MerchantId, MerchantOption, NavScreen, ViewMode } from '../types/revenue';
 
 interface AppShellProps {
   activeMerchantId: MerchantId;
   activeMerchant?: MerchantOption;
   onSelectMerchant: (id: MerchantId) => void;
+  authUser?: AuthUser | null;
+  onLogout?: () => void;
+  onLogoutAll?: () => void;
   viewMode: ViewMode;
   onChangeViewMode: (mode: ViewMode) => void;
   activeNav: NavScreen;
@@ -29,6 +35,9 @@ export function AppShell({
   activeMerchantId,
   activeMerchant,
   onSelectMerchant,
+  authUser,
+  onLogout,
+  onLogoutAll,
   viewMode,
   onChangeViewMode,
   activeNav,
@@ -86,29 +95,43 @@ export function AppShell({
             </div>
           </div>
 
-          {/* 1-Click Merchant Switcher */}
+          {/* Merchant Switcher (Mock mode) OR Locked JWT Merchant Badge */}
           <div className="flex items-center min-w-0">
-            <label htmlFor="merchant-switcher" className="sr-only">
-              Chọn Merchant đang xem
-            </label>
-            <div className="relative">
-              <select
-                id="merchant-switcher"
-                value={activeMerchantId}
-                onChange={(e) => onSelectMerchant(e.target.value as MerchantId)}
-                className="appearance-none rounded-xl border-2 border-emerald-600/70 bg-emerald-50/40 py-2 pl-3.5 pr-9 text-[14px] font-semibold text-slate-900 hover:border-emerald-700 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20"
-              >
-                {MERCHANT_OPTIONS.map((m) => (
-                  <option key={m.merchantId} value={m.merchantId}>
-                    {m.merchantId} — {m.name} ({m.businessTypeLabel})
-                  </option>
-                ))}
-              </select>
-              <ChevronDown
-                className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-600"
-                aria-hidden="true"
-              />
-            </div>
+            {authUser ? (
+              <div className="inline-flex items-center gap-2 rounded-xl border-2 border-emerald-600/70 bg-emerald-50/60 px-3.5 py-2 text-[14px] font-semibold text-slate-900">
+                <Lock className="h-4 w-4 text-emerald-700 shrink-0" aria-hidden="true" />
+                <span>
+                  {currentMerchant.merchantId} — {currentMerchant.name}
+                </span>
+                <span className="rounded-md bg-emerald-700 px-2 py-0.5 text-[11px] font-bold text-white">
+                  {authUser.role}
+                </span>
+              </div>
+            ) : (
+              <>
+                <label htmlFor="merchant-switcher" className="sr-only">
+                  Chọn Merchant đang xem
+                </label>
+                <div className="relative">
+                  <select
+                    id="merchant-switcher"
+                    value={activeMerchantId}
+                    onChange={(e) => onSelectMerchant(e.target.value as MerchantId)}
+                    className="appearance-none rounded-xl border-2 border-emerald-600/70 bg-emerald-50/40 py-2 pl-3.5 pr-9 text-[14px] font-semibold text-slate-900 hover:border-emerald-700 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20"
+                  >
+                    {MERCHANT_OPTIONS.map((m) => (
+                      <option key={m.merchantId} value={m.merchantId}>
+                        {m.merchantId} — {m.name} ({m.businessTypeLabel})
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-600"
+                    aria-hidden="true"
+                  />
+                </div>
+              </>
+            )}
           </div>
 
           {/* Right Controls: View Mode Toggle + Guard Badges */}
@@ -164,6 +187,34 @@ export function AppShell({
             <span className="whitespace-nowrap text-[13px] text-slate-600">
               Tính đến: <strong className="font-semibold text-slate-900">{asOfDate}</strong>
             </span>
+
+            {authUser && onLogout && (
+              <div className="flex items-center gap-1.5 border-l border-slate-200 pl-2.5">
+                <span className="hidden xl:inline text-[12px] font-semibold text-slate-700">
+                  {authUser.displayName}
+                </span>
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  title="Đăng xuất & thu hồi token hiện tại"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[12px] font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Đăng xuất</span>
+                </button>
+                {onLogoutAll && (
+                  <button
+                    type="button"
+                    onClick={onLogoutAll}
+                    title="Thu hồi toàn bộ phiên trên tất cả thiết bị (token_version++)"
+                    className="inline-flex items-center gap-1 rounded-lg border border-red-300 bg-red-50 px-2.5 py-1.5 text-[12px] font-semibold text-red-800 hover:bg-red-100"
+                  >
+                    <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Thu hồi tất cả</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </header>
