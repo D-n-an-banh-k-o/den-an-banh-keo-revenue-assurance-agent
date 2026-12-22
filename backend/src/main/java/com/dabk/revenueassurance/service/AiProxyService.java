@@ -199,10 +199,11 @@ public class AiProxyService {
                 : null;
         String nonSalesFilteredLabel = "Các dòng phi doanh thu";
         if (kpi.salesVsNonSales() != null) {
+            Locale viLocale = Locale.forLanguageTag("vi-VN");
             long capInj = kpi.salesVsNonSales().nonSalesCapitalInjectionVnd();
             if (capInj > 0) {
                 nonSalesFilteredLabel = String.format(
-                        Locale.US,
+                        viLocale,
                         "%d dòng non-sales (%.2f%% sao kê, gồm %sđ góp vốn ngoài bán hàng)",
                         kpi.salesVsNonSales().nonSalesCount(),
                         kpi.salesVsNonSales().nonSalesSharePercent(),
@@ -210,7 +211,7 @@ public class AiProxyService {
                 );
             } else {
                 nonSalesFilteredLabel = String.format(
-                        Locale.US,
+                        viLocale,
                         "%d dòng non-sales (%.2f%% sao kê)",
                         kpi.salesVsNonSales().nonSalesCount(),
                         kpi.salesVsNonSales().nonSalesSharePercent()
@@ -255,28 +256,32 @@ public class AiProxyService {
                     "badge", "Phù hợp",
                     "feeHighlight", "VietQR Pay 0,3% (S14 01/08/2026)",
                     "feeSubtext", "[Assumption] Zero Fee 2026 chưa nêu rõ khoản miễn; SLA/API đối soát chưa công bố.",
-                    "description", "Tạo VietQR động theo đơn, chống giả bill và tự khớp giao dịch."));
+                    "description", "Tạo VietQR động theo đơn, chống giả bill và tự khớp giao dịch.",
+                    "whatWouldMakeVpbankBetterVi", "Công bố rõ phạm vi miễn phí Zero Fee 2026 và cung cấp webhook đối soát tự động [Assumption]."));
             vpbankProducts.add(Map.of(
                     "id", "EcomPay",
                     "name", "VPBank EcomPay (Cổng trực tuyến)",
                     "badge", (!merchant.isHousehold() || hasWeb) ? "Phù hợp" : "Tham khảo §6.3",
                     "feeHighlight", "Nội địa 0đ/tháng + 1.500đ/GD; Quốc tế 700.000đ/MID/tháng",
                     "feeSubtext", "[Assumption] Chu kỳ quyết toán T+N & API đối soát chưa công bố.",
-                    "description", "Chỉ bật cổng quốc tế khi có đủ doanh số thẻ quốc tế để bù phí duy trì cố định."));
+                    "description", "Chỉ bật cổng quốc tế khi có đủ doanh số thẻ quốc tế để bù phí duy trì cố định.",
+                    "whatWouldMakeVpbankBetterVi", "Cam kết SLA T+N rõ ràng và cung cấp API bảng kê chuẩn giúp tự đối soát [Assumption]."));
             vpbankProducts.add(Map.of(
                     "id", "SmartPOS",
                     "name", "VPBank POS / SmartPOS",
                     "badge", "Tham khảo §6.3",
                     "feeHighlight", "Nội địa 0,7%; thuê 200.000đ/tháng (miễn ≥ 60tr/tháng — S14)",
                     "feeSubtext", "[Assumption] Chu kỳ quyết toán T+N chưa công bố.",
-                    "description", "Phù hợp quầy thu ngân SME có doanh số thẻ cao."));
+                    "description", "Phù hợp quầy thu ngân SME có doanh số thẻ cao.",
+                    "whatWouldMakeVpbankBetterVi", "Mở rộng ngưỡng miễn phí thuê thiết bị và đồng bộ tự động sao kê POS về NEOBiz [Assumption]."));
             vpbankProducts.add(Map.of(
                     "id", "SoftPOS",
                     "name", "VPBank SoftPOS (Tap to Phone / NEO Accept)",
                     "badge", merchant.isHousehold() ? "Phù hợp" : "Tham khảo §6.3",
                     "feeHighlight", "MDR thẻ như POS; duy trì 50.000đ/tháng (miễn ≥ 100tr/tháng — S14)",
                     "feeSubtext", "[Assumption] Chu kỳ T+N chưa công bố.",
-                    "description", "Chi phí cố định thấp nhất cho Hộ kinh doanh / điểm bán nhỏ."));
+                    "description", "Chi phí cố định thấp nhất cho Hộ kinh doanh / điểm bán nhỏ.",
+                    "whatWouldMakeVpbankBetterVi", "Miễn phí duy trì cho hộ kinh doanh gom dòng tiền về tài khoản VPBank và hỗ trợ xuất bảng kê định kỳ [Assumption]."));
         }
 
         String bankingApp = merchant.isHousehold() ? "VPBank NEO / NEO Accept" : "VPBank NEOBiz";

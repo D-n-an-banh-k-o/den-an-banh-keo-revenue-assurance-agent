@@ -57,6 +57,25 @@ export function ChannelAdvisoryPage({
     setGuardrailResult(null);
   }, [data.merchantId]);
 
+  // Keep gross & net Verified Revenue figures consistent when revisiting a consented merchant
+  useEffect(() => {
+    if (!consentGrantedBy) {
+      setVerifiedRevData(null);
+      return;
+    }
+    let cancelled = false;
+    fetchVerifiedRevenueApi(data.merchantId)
+      .then((res) => {
+        if (!cancelled) setVerifiedRevData(res);
+      })
+      .catch(() => {
+        // Non-blocking: user can still trigger explicit test button
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [data.merchantId, consentGrantedBy]);
+
   const canConfirm = checked && signerName.trim().length > 0 && !consentSubmitting;
 
   const handleConfirmConsent = async () => {
