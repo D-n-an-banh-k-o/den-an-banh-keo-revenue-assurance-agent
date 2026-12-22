@@ -374,3 +374,53 @@ def test_branch1_vnd_grounding_tenant_403_and_none_no_action(monkeypatch: pytest
     resp_fb = client.post("/internal/explain", json=err_payload)
     assert resp_fb.status_code == 200
     assert resp_fb.json()["fallbackUsed"] is True
+
+
+def test_branch1_grounded_context_numbers_vnd_variants_and_numeric_order_ref(monkeypatch) -> None:
+    clear_explain_cache()
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-grounding-hardening")
+    payload = {
+        "orderId": "ORD-00799",
+        "merchantId": "MCH-011",
+        "viewMode": "accountant",
+        "rootCauseCode": "COMMISSION_NOT_ACCRUED",
+        "priorityTier": "P3",
+        "openExposureVnd": 0,
+        "isInTransit": False,
+        "isException": True,
+        "approvalRequiredLevels": 2,
+        "changesBooks": True,
+        "contractInfo": "CTR-0122 (phí cố định 1.500đ)",
+        "evidenceRecords": {
+            "orderId": "ORD-00799",
+            "merchantId": "MCH-011",
+            "channelOrderRef": "2611128490312456",
+            "maskedEvidenceSummary": "Payout đã trừ hoa hồng 137.200đ nhưng sổ chưa ghi TK 6422.",
+        },
+    }
+    good_json = json.dumps(
+        {
+            "cause_vi": "Đơn ORD-00799 (mã sàn 2611128490312456) đã bị trừ hoa hồng 137.200 đồng và phí 1.500 VNĐ.",
+            "proposal_vi": "Đề xuất ghi bổ sung chi phí hoa hồng 137.200đ.",
+            "draft_text": "[DRAFT] Ghi nhận hoa hồng 137.200đ cho đơn ORD-00799.",
+            "evidence_refs": ["ORD-00799"],
+            "required_attachments": ["Bảng kê sàn"],
+        },
+        ensure_ascii=False,
+    )
+    mock_client = MagicMock()
+    mock_client.interactions.create.return_value = SimpleNamespace(output_text=good_json)
+    from app import gemini_client
+
+    monkeypatch.setattr(gemini_client.genai, "Client", lambda **kw: mock_client)
+    resp_ok = client.post("/internal/explain", json=payload, headers={"X-Active-Merchant-Id": "MCH-011"})
+    assert resp_ok.status_code == 200
+    assert resp_ok.json()["fallbackUsed"] is False
+
+    # Ungrounded number written with 'đồng' MUST still trigger fallback
+    clear_explain_cache()
+    bad_dong_json = good_json.replace("137.200 đồng", "888.888 đồng")
+    mock_client.interactions.create.return_value = SimpleNamespace(output_text=bad_dong_json)
+    resp_bad = client.post("/internal/explain", json=payload, headers={"X-Active-Merchant-Id": "MCH-011"})
+    assert resp_bad.status_code == 200
+    assert resp_bad.json()["fallbackUsed"] is True

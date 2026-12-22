@@ -58,8 +58,9 @@ _RE_OWNER_FORBIDDEN_ACCOUNTS = re.compile(
     re.IGNORECASE,
 )
 
-# Extract VND amounts written in Vietnamese format (e.g. 922.807đ, 552đ, 1.000.000 VND)
-_RE_VND_AMOUNT = re.compile(r"(?<![A-Za-z0-9_])(\d{1,3}(?:\.\d{3})+|\d+)\s*(?:đ|VND)\b", re.IGNORECASE)
+# Extract VND amounts written in Vietnamese format (e.g. 922.807đ, 552đ, 1.000.000 VND / VNĐ / đồng)
+_RE_VND_AMOUNT = re.compile(r"(?<![A-Za-z0-9_])(\d{1,3}(?:\.\d{3})+|\d+)\s*(?:đồng|đ|VNĐ|VND)\b", re.IGNORECASE)
+_RE_PLAIN_INT = re.compile(r"(?<![A-Za-z0-9_])(\d{1,3}(?:\.\d{3})+|\d+)(?![A-Za-z0-9_])")
 
 # Forbidden dispute/ticket phrasing for IN_TRANSIT proposals
 _RE_IN_TRANSIT_FORBIDDEN_ACTION = re.compile(
@@ -165,6 +166,16 @@ def _verify_vnd_numbers_grounded(output_text: str, req: ExplainRequest) -> None:
     for t in req.opsTickets:
         if t.amountClaimedVnd is not None:
             allowed.add(abs(t.amountClaimedVnd))
+    # Ground deterministic Engine figures embedded in contractInfo, maskedEvidenceSummary & opsTickets
+    ctx_texts: list[str] = [req.contractInfo, req.evidenceRecords.maskedEvidenceSummary]
+    for t in req.opsTickets:
+        ctx_texts.extend([t.symptom, t.latestNote])
+    for ctx_text in ctx_texts:
+        if ctx_text:
+            for m in _RE_PLAIN_INT.finditer(ctx_text):
+                raw_digits = m.group(1).replace(".", "")
+                if len(raw_digits) <= 12:
+                    allowed.add(int(raw_digits))
     # Derived deterministic differences already implied by input pairs (e.g. gross - net fee)
     if req.customerPayableVnd and req.contractualNetVnd is not None:
         allowed.add(abs(req.customerPayableVnd - req.contractualNetVnd))
@@ -349,8 +360,15 @@ def explain_order(req: ExplainRequest, use_cache: bool = True) -> ExplainRespons
         elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
         parsed = LlmExplainOutput.model_validate_json(interaction.output_text)
 
-        # Post-validation 1: Zero-PII on LLM output
-        assert_zero_pii(parsed.model_dump())
+        # Post-validation 1: Zero-PII on LLM output (allow exact verified numeric channelOrderRef already preserved in input)
+        pii_check_payload = parsed.model_dump()
+        safe_chan_ref = (safe_req.evidenceRecords.channelOrderRef or "").strip()
+        if safe_chan_ref and re.fullmatch(r"\d{10,20}", safe_chan_ref):
+            pii_check_payload = {
+                k: (v.replace(safe_chan_ref, "[ORDER_REF_OK]") if isinstance(v, str) else v)
+                for k, v in pii_check_payload.items()
+            }
+        assert_zero_pii(pii_check_payload)
 
         combined = f"{parsed.cause_vi} {parsed.proposal_vi} {parsed.draft_text}"
 
