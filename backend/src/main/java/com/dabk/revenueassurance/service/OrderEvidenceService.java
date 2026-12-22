@@ -16,14 +16,23 @@ import com.dabk.revenueassurance.domain.model.OpsTicketRecord;
 import com.dabk.revenueassurance.domain.model.OrderRecord;
 import com.dabk.revenueassurance.domain.model.PaymentRecord;
 import com.dabk.revenueassurance.domain.model.ReconciliationCaseResult;
+import com.dabk.revenueassurance.domain.model.RefundRecord;
 import com.dabk.revenueassurance.domain.model.SettlementLineRecord;
+import com.dabk.revenueassurance.engine.ContractFeeCalculator;
+import com.dabk.revenueassurance.engine.ContractFeeCalculator.ContractualAmounts;
+import com.dabk.revenueassurance.engine.ContractFeeCalculator.SelectedContract;
+import com.dabk.revenueassurance.engine.SandboxCalendar;
+import com.dabk.revenueassurance.repository.JdbcValueHelper;
 import com.dabk.revenueassurance.security.PiiMasker;
 import com.dabk.revenueassurance.service.ReconciliationSnapshotService.Snapshot;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
-import org.springframework.http.HttpStatus;
+import java.util.Map;
+import java.util.Objects;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Deterministic Order Evidence & Traceability service (MS3-01 / Issue #27).
@@ -34,16 +43,50 @@ public class OrderEvidenceService {
 
     private final ReconciliationSnapshotService snapshotService;
     private final EvidenceBuilderSupport evidenceSupport;
+    private final ContractFeeCalculator feeCalculator;
+    private final SandboxCalendar sandboxCalendar;
 
     public OrderEvidenceService(
             ReconciliationSnapshotService snapshotService,
-            EvidenceBuilderSupport evidenceSupport) {
+            EvidenceBuilderSupport evidenceSupport,
+            ContractFeeCalculator feeCalculator,
+            SandboxCalendar sandboxCalendar) {
         this.snapshotService = snapshotService;
         this.evidenceSupport = evidenceSupport;
+        this.feeCalculator = feeCalculator;
+        this.sandboxCalendar = sandboxCalendar;
     }
 
-    public OrderDetailResponse getOrderDetail(String merchantId, String orderId) {
+    public Map<String, Object> buildAiExplainDynamicContext(String merchantId, String orderId) {
         Snapshot snapshot = snapshotService.getSnapshot();
+        ReconciliationCaseResult c = requireOwnedCase(snapshot, merchantId, orderId);
+
+        Integer overdueDays = null;
+        if (c.rootCauseCode() != RootCauseCode.IN_TRANSIT
+                && c.graceDeadline() != null
+                && SandboxCalendar.AS_OF_DATE.isAfter(c.graceDeadline())) {
+            overdueDays = (int) ChronoUnit.DAYS.between(c.graceDeadline(), SandboxCalendar.AS_OF_DATE);
+        }
+
+        ArSubledgerRecord ar = snapshot.arByOrderId().get(orderId);
+        Long feeBookedVnd = ar != null ? ar.feeBookedVnd() : null;
+
+        Long contractualFeeVnd = computeContractualFeeVnd(snapshot, c);
+        Long feeDiffVnd = computeFeeDiffVnd(snapshot, c, contractualFeeVnd, feeBookedVnd);
+        Long grossRefundVnd = computeGrossRefundVnd(snapshot, c);
+        List<Map<String, Object>> opsTickets = buildMaskedOpsTickets(snapshot, orderId);
+
+        Map<String, Object> ctx = new LinkedHashMap<>();
+        ctx.put("overdueDays", overdueDays);
+        ctx.put("feeBookedVnd", feeBookedVnd);
+        ctx.put("contractualFeeVnd", contractualFeeVnd);
+        ctx.put("feeDiffVnd", feeDiffVnd);
+        ctx.put("grossRefundVnd", grossRefundVnd);
+        ctx.put("opsTickets", opsTickets);
+        return ctx;
+    }
+
+    private ReconciliationCaseResult requireOwnedCase(Snapshot snapshot, String merchantId, String orderId) {
         ReconciliationCaseResult c = snapshot.casesByOrderId().get(orderId);
         if (c == null) {
             throw new ResourceNotFoundException("Order not found: " + orderId);
@@ -54,6 +97,12 @@ public class OrderEvidenceService {
                     merchantId,
                     "403 Forbidden: Truy cập chéo bị chặn. Đơn " + orderId + " không thuộc merchant (" + merchantId + ").");
         }
+        return c;
+    }
+
+    public OrderDetailResponse getOrderDetail(String merchantId, String orderId) {
+        Snapshot snapshot = snapshotService.getSnapshot();
+        ReconciliationCaseResult c = requireOwnedCase(snapshot, merchantId, orderId);
 
         OrderRecord order = snapshot.ordersById().get(orderId);
         MerchantRecord merchant = snapshot.merchantsById().get(merchantId);
@@ -238,15 +287,15 @@ public class OrderEvidenceService {
         List<OpsTicketRecord> tickets = snapshot.ticketsByOrderId().getOrDefault(c.orderId(), List.of());
         String ticketSuffix = tickets.isEmpty() ? ""
                 : " • " + tickets.getFirst().ticketId()
-                + " (claim=" + evidenceSupport.formatVnd(tickets.getFirst().amountClaimedVnd()) + ")";
+                + " (yêu cầu " + evidenceSupport.formatVnd(tickets.getFirst().amountClaimedVnd()) + ")";
         if (ar == null) {
-            return (c.affectsBooks() ? "Cần rà soát bút toán" : "Không có AR") + ticketSuffix;
+            return (c.affectsBooks() ? "Cần rà soát bút toán" : "Chưa ghi nhận công nợ") + ticketSuffix;
         }
         if (c.affectsBooks()) {
-            return "AR open=" + evidenceSupport.formatVnd(ar.openArVnd())
-                    + ", feeBooked=" + evidenceSupport.formatVnd(ar.feeBookedVnd()) + ticketSuffix;
+            return "Công nợ còn mở " + evidenceSupport.formatVnd(ar.openArVnd())
+                    + ", phí đã ghi sổ " + evidenceSupport.formatVnd(ar.feeBookedVnd()) + ticketSuffix;
         }
-        return "Open AR: " + evidenceSupport.formatVnd(ar.openArVnd()) + ticketSuffix;
+        return "Công nợ còn mở: " + evidenceSupport.formatVnd(ar.openArVnd()) + ticketSuffix;
     }
 
     private String buildProviderLabel(ReconciliationCaseResult c) {
@@ -271,21 +320,137 @@ public class OrderEvidenceService {
         }
         return ctr.contractId() + " (" + ctr.providerCode() + "/" + ctr.methodCode()
                 + ", phí " + ctr.percentBps() + " bps + " + evidenceSupport.formatVnd(ctr.fixedFeeVnd())
-                + ", SLA " + ctr.slaBusinessDays() + " ngày LV, cutoff " + ctr.cutoffHour() + "h).";
+                + ", SLA " + ctr.slaBusinessDays() + " ngày làm việc, giờ chốt " + ctr.cutoffHour() + "h).";
     }
 
     private String buildOwnerTeamAndSla(Snapshot snapshot, ReconciliationCaseResult c) {
         if (c.rootCauseCode() == RootCauseCode.IN_TRANSIT) {
-            return "Trạng thái: Trong hạn quyết toán — Không tạo ticket khiếu nại.";
+            return "Trạng thái: Trong hạn quyết toán — Không tạo phiếu khiếu nại.";
         }
         List<OpsTicketRecord> tickets = snapshot.ticketsByOrderId().getOrDefault(c.orderId(), List.of());
         String ticketNote = tickets.isEmpty() ? ""
-                : " • Ticket: " + tickets.getFirst().ticketId()
-                + " (claim=" + evidenceSupport.formatVnd(tickets.getFirst().amountClaimedVnd()) + ")";
-        String owner = (c.defaultOwner() == null || c.defaultOwner().isEmpty())
-                ? "merchant_finance"
-                : c.defaultOwner();
-        return "Đội xử lý đề xuất: " + owner + " • Mức ưu tiên " + c.priorityTier().name() + ticketNote + ".";
+                : " • Phiếu: " + tickets.getFirst().ticketId()
+                + " (khiếu nại " + evidenceSupport.formatVnd(tickets.getFirst().amountClaimedVnd()) + ")";
+        String ownerTeam = localizeOwnerTeam(c.defaultOwner());
+        return "Đội xử lý đề xuất: " + ownerTeam + " • Mức ưu tiên " + c.priorityTier().name() + ticketNote + ".";
+    }
+
+    private String localizeOwnerTeam(String defaultOwner) {
+        if (defaultOwner == null || defaultOwner.isBlank()) {
+            return "Kế toán / Tài chính";
+        }
+        return switch (defaultOwner) {
+            case "payment_ops" -> "Vận hành thanh toán";
+            case "merchant_finance" -> "Kế toán / Tài chính";
+            case "carrier_ops" -> "Vận hành giao vận COD";
+            case "bank_recon" -> "Đối soát ngân hàng";
+            case "marketplace_ops" -> "Vận hành sàn TMĐT";
+            case "store_ops" -> "Vận hành cửa hàng";
+            default -> defaultOwner;
+        };
+    }
+
+    private Long computeContractualFeeVnd(Snapshot snapshot, ReconciliationCaseResult c) {
+        OrderRecord order = snapshot.ordersById().get(c.orderId());
+        MerchantRecord merchant = snapshot.merchantsById().get(c.merchantId());
+        List<PaymentRecord> payments = c.paymentIds().stream()
+                .map(id -> snapshot.paymentsById().get(id))
+                .filter(Objects::nonNull)
+                .toList();
+        if (order == null || payments.isEmpty() || payments.stream().anyMatch(p -> "CASH".equals(p.methodCode()))) {
+            return null;
+        }
+        PaymentRecord primaryPayment = payments.stream()
+                .filter(PaymentRecord::isSuccessfulCaptureOrCodCollected)
+                .findFirst()
+                .orElse(payments.getFirst());
+        LocalDate txnDate = sandboxCalendar.resolveStartTime(order, primaryPayment)
+                .withZoneSameInstant(JdbcValueHelper.VN_ZONE)
+                .toLocalDate();
+        List<ContractRecord> merchantContracts = snapshot.contractsById().values().stream()
+                .filter(ct -> c.merchantId().equals(ct.merchantId()))
+                .toList();
+        if (feeCalculator.findEffectiveContracts(
+                merchantContracts, primaryPayment.providerCode(), primaryPayment.methodCode(), txnDate).isEmpty()) {
+            return null;
+        }
+        List<SettlementLineRecord> lines = evidenceSupport.resolveOrderSettlementLines(snapshot, c);
+        SelectedContract selected = feeCalculator.selectContractAndCardRail(
+                merchantContracts, order, primaryPayment, lines, txnDate);
+        ContractualAmounts amounts = feeCalculator.calcContractualNet(order, merchant, primaryPayment, selected);
+        return amounts.processingFeeVnd();
+    }
+
+    private Long computeFeeDiffVnd(
+            Snapshot snapshot,
+            ReconciliationCaseResult c,
+            Long contractualFeeVnd,
+            Long feeBookedVnd) {
+        if (contractualFeeVnd == null) {
+            return null;
+        }
+        List<SettlementLineRecord> lines = evidenceSupport.resolveOrderSettlementLines(snapshot, c);
+        long lineFee = 0L;
+        boolean hasActualFee = false;
+        for (SettlementLineRecord sl : lines) {
+            if ("payment_fee".equals(sl.lineType())) {
+                lineFee += Math.abs(sl.amountVnd());
+                hasActualFee = true;
+            }
+        }
+        long actualFee = lineFee;
+        if (!hasActualFee) {
+            PaymentRecord primaryPayment = c.paymentIds().stream()
+                    .map(id -> snapshot.paymentsById().get(id))
+                    .filter(Objects::nonNull)
+                    .filter(PaymentRecord::isSuccessfulCaptureOrCodCollected)
+                    .findFirst()
+                    .orElse(null);
+            if (primaryPayment != null && primaryPayment.feeVnd() != null) {
+                actualFee = Math.abs(primaryPayment.feeVnd());
+                hasActualFee = true;
+            }
+        }
+        if (hasActualFee && actualFee != contractualFeeVnd) {
+            return actualFee - contractualFeeVnd;
+        }
+        if (feeBookedVnd != null) {
+            return feeBookedVnd - contractualFeeVnd;
+        }
+        return hasActualFee ? 0L : null;
+    }
+
+    private Long computeGrossRefundVnd(Snapshot snapshot, ReconciliationCaseResult c) {
+        Map<String, RefundRecord> uniqueRefunds = new LinkedHashMap<>();
+        for (RefundRecord r : snapshot.refundsByOrderId().getOrDefault(c.orderId(), List.of())) {
+            uniqueRefunds.put(r.refundId(), r);
+        }
+        for (String pid : c.paymentIds()) {
+            for (RefundRecord r : snapshot.refundsByPaymentId().getOrDefault(pid, List.of())) {
+                uniqueRefunds.put(r.refundId(), r);
+            }
+        }
+        if (uniqueRefunds.isEmpty()) {
+            return null;
+        }
+        return uniqueRefunds.values().stream()
+                .mapToLong(r -> Math.abs(r.amountVnd()))
+                .sum();
+    }
+
+    private List<Map<String, Object>> buildMaskedOpsTickets(Snapshot snapshot, String orderId) {
+        List<OpsTicketRecord> tickets = snapshot.ticketsByOrderId().getOrDefault(orderId, List.of());
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (OpsTicketRecord t : tickets) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("ticketId", t.ticketId());
+            item.put("status", t.status());
+            item.put("amountClaimedVnd", t.amountClaimedVnd());
+            item.put("symptom", t.symptom() != null ? evidenceSupport.maskText(t.symptom()) : "");
+            item.put("latestNote", t.latestNote() != null ? evidenceSupport.maskText(t.latestNote()) : "");
+            result.add(item);
+        }
+        return result;
     }
 
     private AiExplainBlockDto buildAccountantExplain(ReconciliationCaseResult c, EvidenceRecordsDto ev) {
