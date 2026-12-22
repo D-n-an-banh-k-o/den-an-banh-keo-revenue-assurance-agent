@@ -15,6 +15,7 @@ import com.dabk.revenueassurance.domain.dto.MerchantExceptionListResponse.Except
 import com.dabk.revenueassurance.domain.enums.BucketType;
 import com.dabk.revenueassurance.domain.enums.PriorityTier;
 import com.dabk.revenueassurance.domain.enums.RootCauseCode;
+import com.dabk.revenueassurance.domain.exception.ResourceNotFoundException;
 import com.dabk.revenueassurance.domain.model.BankStatementRecord;
 import com.dabk.revenueassurance.domain.model.MerchantRecord;
 import com.dabk.revenueassurance.domain.model.NonSalesStatementResult;
@@ -37,9 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Deterministic KPI & Exception List service covering all 40 merchants (MS3-01 / Issue #27).
@@ -153,9 +152,79 @@ public class MerchantKpiService {
     private MerchantRecord requireMerchant(Snapshot snapshot, String merchantId) {
         MerchantRecord merchant = snapshot.merchantsById().get(merchantId);
         if (merchant == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Merchant not found: " + merchantId);
+            throw new ResourceNotFoundException("Merchant not found: " + merchantId);
         }
         return merchant;
+    }
+
+    public Map<String, Object> getChannelAdviceDynamicContext(String merchantId) {
+        Snapshot snapshot = snapshotService.getSnapshot();
+        requireMerchant(snapshot, merchantId);
+        List<ReconciliationCaseResult> cases = snapshot.casesByMerchantId()
+                .getOrDefault(merchantId, List.of());
+
+        Map<String, List<ReconciliationCaseResult>> casesByProvider = new LinkedHashMap<>();
+        Map<RootCauseCode, List<ReconciliationCaseResult>> exceptionsByRootCause = new LinkedHashMap<>();
+        List<String> inTransitOrderIds = new ArrayList<>();
+
+        for (ReconciliationCaseResult c : cases) {
+            String rawProvider = JdbcValueHelper.strip(c.providerCode());
+            String provider = (rawProvider == null || rawProvider.isEmpty()) ? "UNKNOWN" : rawProvider;
+            casesByProvider.computeIfAbsent(provider, k -> new ArrayList<>()).add(c);
+            if (c.isException()) {
+                exceptionsByRootCause.computeIfAbsent(c.rootCauseCode(), k -> new ArrayList<>()).add(c);
+            }
+            if (c.rootCauseCode() == RootCauseCode.IN_TRANSIT) {
+                inTransitOrderIds.add(c.orderId());
+            }
+        }
+
+        List<Map<String, Object>> providerBreakdown = casesByProvider.entrySet().stream()
+                .map(e -> {
+                    GroupKpiMetrics m = computeGroupKpiMetrics(snapshot, e.getValue());
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("providerCode", e.getKey());
+                    item.put("ordersCount", m.count());
+                    item.put("gmvVnd", m.gmv());
+                    item.put("exceptionCount", m.exceptions());
+                    item.put("matchRate", m.matchRate());
+                    item.put("effectiveFeeBps", m.effectiveFeeBps());
+                    item.put("deductionsVnd", m.deductionsSum());
+                    item.put("openExposureVnd", m.openExposure());
+                    item.put("inTransitCount", m.inTransit());
+                    item.put("avgSettlementDays", m.avgDays());
+                    return item;
+                })
+                .toList();
+
+        List<Map<String, Object>> topRootCauses = exceptionsByRootCause.entrySet().stream()
+                .map(e -> {
+                    long totalExp = e.getValue().stream().mapToLong(ReconciliationCaseResult::openExposureVnd).sum();
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("rootCauseCode", e.getKey().name());
+                    item.put("rootCauseLabelVi", e.getKey().nameVi());
+                    item.put("bucket", e.getKey().bucketType().name());
+                    item.put("priorityTier", e.getKey().priorityTier().name());
+                    item.put("count", e.getValue().size());
+                    item.put("totalOpenExposureVnd", totalExp);
+                    return item;
+                })
+                .sorted((a, b) -> {
+                    int cmp = Integer.compare((Integer) b.get("count"), (Integer) a.get("count"));
+                    if (cmp != 0) {
+                        return cmp;
+                    }
+                    return Long.compare(
+                            Math.abs((Long) b.get("totalOpenExposureVnd")),
+                            Math.abs((Long) a.get("totalOpenExposureVnd")));
+                })
+                .toList();
+
+        Map<String, Object> ctx = new LinkedHashMap<>();
+        ctx.put("providerBreakdown", providerBreakdown);
+        ctx.put("topRootCauses", topRootCauses);
+        ctx.put("inTransitOrderIds", inTransitOrderIds);
+        return ctx;
     }
 
     private MerchantOptionDto buildMerchantOption(MerchantRecord m) {
@@ -344,17 +413,26 @@ public class MerchantKpiService {
         );
     }
 
-    private ChannelKpiDto buildChannelKpi(
-            Snapshot snapshot,
-            String channelCode,
-            List<ReconciliationCaseResult> channelCases) {
-        int count = channelCases.size();
-        long gmv = channelCases.stream().mapToLong(ReconciliationCaseResult::gmvVnd).sum();
-        int exceptions = (int) channelCases.stream().filter(ReconciliationCaseResult::isException).count();
-        int inTransit = (int) channelCases.stream()
+    private record GroupKpiMetrics(
+            int count,
+            long gmv,
+            int exceptions,
+            double matchRate,
+            long effectiveFeeBps,
+            long deductionsSum,
+            long openExposure,
+            int inTransit,
+            double avgDays) {
+    }
+
+    private GroupKpiMetrics computeGroupKpiMetrics(Snapshot snapshot, List<ReconciliationCaseResult> groupCases) {
+        int count = groupCases.size();
+        long gmv = groupCases.stream().mapToLong(ReconciliationCaseResult::gmvVnd).sum();
+        int exceptions = (int) groupCases.stream().filter(ReconciliationCaseResult::isException).count();
+        int inTransit = (int) groupCases.stream()
                 .filter(c -> c.rootCauseCode() == RootCauseCode.IN_TRANSIT)
                 .count();
-        long openExposure = channelCases.stream()
+        long openExposure = groupCases.stream()
                 .filter(ReconciliationCaseResult::isException)
                 .mapToLong(ReconciliationCaseResult::openExposureVnd)
                 .sum();
@@ -365,7 +443,7 @@ public class MerchantKpiService {
         long daysSum = 0L;
         int daysCount = 0;
 
-        for (ReconciliationCaseResult c : channelCases) {
+        for (ReconciliationCaseResult c : groupCases) {
             OrderDeductionMetrics dm = computeOrderDeductionsAndDays(snapshot, c);
             feeSum += dm.feeCommissionWithholdingVnd();
             deductionsSum += dm.totalDeductionsVnd();
@@ -380,8 +458,17 @@ public class MerchantKpiService {
         long effBps = basisSum > 0 ? (feeSum * 10_000L + basisSum / 2L) / basisSum : 0L;
         double avgDays = daysCount > 0 ? evidenceSupport.round2((double) daysSum / daysCount) : 0.0;
 
+        return new GroupKpiMetrics(count, gmv, exceptions, matchRate, effBps, deductionsSum, openExposure, inTransit, avgDays);
+    }
+
+    private ChannelKpiDto buildChannelKpi(
+            Snapshot snapshot,
+            String channelCode,
+            List<ReconciliationCaseResult> channelCases) {
+        GroupKpiMetrics m = computeGroupKpiMetrics(snapshot, channelCases);
         return new ChannelKpiDto(
-                channelCode, count, gmv, exceptions, matchRate, effBps, deductionsSum, openExposure, inTransit, avgDays
+                channelCode, m.count(), m.gmv(), m.exceptions(), m.matchRate(),
+                m.effectiveFeeBps(), m.deductionsSum(), m.openExposure(), m.inTransit(), m.avgDays()
         );
     }
 

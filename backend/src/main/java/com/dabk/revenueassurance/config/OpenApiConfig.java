@@ -14,7 +14,7 @@ public class OpenApiConfig {
         return new OpenAPI()
                 .info(new Info()
                         .title("AI Merchant Revenue Assurance API")
-                        .version("v0.1.0")
+                        .version("v1.0.0")
                         .description("Deterministic Backend (Hack4Biz Round 2 - Topic 2). "
                                 + "Reads revenue_assurance.sqlite strictly in read-only mode (mode=ro).")
                         .license(new License().name("MIT").url("https://opensource.org/licenses/MIT")));

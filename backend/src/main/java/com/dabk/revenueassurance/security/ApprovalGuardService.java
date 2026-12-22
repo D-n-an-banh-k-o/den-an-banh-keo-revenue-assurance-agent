@@ -214,12 +214,22 @@ public class ApprovalGuardService {
         int requiredLevels = computeRequiredLevels(c, changesBooks);
 
         var latestOpt = appStateRepository.findLatestApprovalByOrder(merchantId, orderId);
-        if (latestOpt.isPresent() && "APPROVED_SIMULATED".equals(latestOpt.get().status())) {
-            String msg = "HTTP 409 Conflict: Đơn " + orderId + " đã được phê duyệt mô phỏng ("
-                    + latestOpt.get().requestId() + "), không thể tạo đề xuất mới.";
-            recordBlocked409Audit(merchantId, latestOpt.get().requestId(), c, ev, "APPROVED_SIMULATED",
-                    latestOpt.get().approver1(), latestOpt.get().approver2(), "MAKER_CHECKER_CONFLICT_409", msg);
-            throw new ApprovalConflictException("MAKER_CHECKER_CONFLICT_409", merchantId, orderId, requiredLevels, msg);
+        if (latestOpt.isPresent()) {
+            String existingStatus = latestOpt.get().status();
+            if ("APPROVED_SIMULATED".equals(existingStatus)) {
+                String msg = "HTTP 409 Conflict: Đơn " + orderId + " đã được phê duyệt mô phỏng ("
+                        + latestOpt.get().requestId() + "), không thể tạo đề xuất mới.";
+                recordBlocked409Audit(merchantId, latestOpt.get().requestId(), c, ev, existingStatus,
+                        latestOpt.get().approver1(), latestOpt.get().approver2(), "MAKER_CHECKER_CONFLICT_409", msg);
+                throw new ApprovalConflictException("MAKER_CHECKER_CONFLICT_409", merchantId, orderId, requiredLevels, msg);
+            }
+            if ("PROPOSED".equals(existingStatus) || "PENDING_SECOND_APPROVAL".equals(existingStatus)) {
+                String msg = "HTTP 409 Conflict: Đơn " + orderId + " đã có đề xuất đang chờ xử lý ("
+                        + latestOpt.get().requestId() + " - " + existingStatus + ").";
+                recordBlocked409Audit(merchantId, latestOpt.get().requestId(), c, ev, existingStatus,
+                        latestOpt.get().approver1(), latestOpt.get().approver2(), "MAKER_CHECKER_CONFLICT_409", msg);
+                throw new ApprovalConflictException("MAKER_CHECKER_CONFLICT_409", merchantId, orderId, requiredLevels, msg);
+            }
         }
         String actionType = resolveActionType(c, request.actionType());
         String maskedNote = request.note() != null ? piiMasker.maskFreeText(request.note().strip()) : "";

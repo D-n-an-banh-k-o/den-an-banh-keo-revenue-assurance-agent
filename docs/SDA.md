@@ -298,3 +298,8 @@ den-an-banh-keo-revenue-assurance-agent/
 ### Quy tắc cấu hình `.gitignore` bắt buộc
 - **Chặn dữ liệu BTC & bí mật:** `*.sqlite`, `*.sqlite3`, `*.db`, `data/`, `reference/`, `practice_set/`, `output/`, `*.zip`, `*.xlsx`, `.env`, `.env.*` *(tuyệt đối không commit dữ liệu BTC hoặc secret lên repo nộp bài)*.
 - **Chặn build artifacts:** `backend/target/`, `backend/.gradle/`, `backend/build/`, `frontend/node_modules/`, `frontend/dist/`, `ai/.venv/`, `ai/__pycache__/`.
+
+### Kế hoạch cấu hình hóa tham số nghiệp vụ (Round 3)
+- Tách các hằng số nghiệp vụ hiện tại (ngưỡng Maker-Checker `1.000.000 VND`, lịch nghỉ lễ sandbox, số ngày `COD SLA` / `grace`, và `readTimeout` / model AI) ra bảng cấu hình trong `app_state.sqlite` hoặc Spring `@ConfigurationProperties` (`application.yml`).
+- Hỗ trợ override động theo từng `merchant_id` hoặc nhóm `Hộ KD` / `SME` mà không cần rebuild hoặc deploy lại mã nguồn Java.
+- Bổ sung API quản trị tham số nội bộ kèm audit log bất biến cho mọi lần thay đổi cấu hình quy tắc đối soát và hạn mức phê duyệt.
