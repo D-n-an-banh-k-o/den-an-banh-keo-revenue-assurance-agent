@@ -218,7 +218,8 @@ npx tsc --noEmit && npm run build
 
 ```bash
 git fetch --tags
-git rev-parse v1.0-code-freeze
+git rev-list -n 1 v1.0-code-freeze
+# hoặc: git rev-parse v1.0-code-freeze^{commit}
 ```
 
 ---

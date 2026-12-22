@@ -50,14 +50,12 @@ export function App() {
 
     Promise.all([
       fetchMerchantDashboard(activeMerchantId, activeMerchantId, viewMode),
-      fetchChannelAdvisory(activeMerchantId),
       fetchAuditLogs(activeMerchantId),
       fetchConsentStatus(activeMerchantId),
     ])
-      .then(([dashRes, advisoryRes, logsRes, consentRes]) => {
+      .then(([dashRes, logsRes, consentRes]) => {
         if (!cancelled) {
           setDashboard(dashRes);
-          setChannelAdvisory(advisoryRes);
           setAuditLogsByMerchant((prev) => ({
             ...prev,
             [activeMerchantId]: logsRes.length > 0 ? logsRes : (prev[activeMerchantId] ?? []),
@@ -87,6 +85,26 @@ export function App() {
       cancelled = true;
     };
   }, [activeMerchantId, viewMode]);
+
+  // Independent effect for Branch 2 Channel Advisory so cold AI calls never block Dashboard (< 200ms)
+  useEffect(() => {
+    let cancelled = false;
+    setChannelAdvisory(null);
+    fetchChannelAdvisory(activeMerchantId)
+      .then((advisoryRes) => {
+        if (!cancelled) {
+          setChannelAdvisory(advisoryRes);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setChannelAdvisory(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeMerchantId]);
 
   useEffect(() => {
     if (!selectedOrderId) {
@@ -208,6 +226,7 @@ export function App() {
         <ChannelAdvisoryPage
           key={activeMerchantId}
           data={channelAdvisory}
+          isHousehold={dashboard?.merchant.isHousehold ?? false}
           consentGrantedBy={consentByMerchant[activeMerchantId] ?? null}
           onGrantConsent={(signerName, log) => {
             setConsentByMerchant((prev) => ({ ...prev, [activeMerchantId]: signerName }));

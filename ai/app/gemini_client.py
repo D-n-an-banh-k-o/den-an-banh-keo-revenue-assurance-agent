@@ -26,6 +26,7 @@ from app.pii_guard import assert_zero_pii, mask_pii  # noqa: E402
 from app.prompts import (  # noqa: E402
     BRANCH1_ACCOUNTANT_INSTRUCTION,
     BRANCH1_OWNER_INSTRUCTION,
+    BRANCH1_TEMPERATURE,
     DEFAULT_TIMEOUT_MS,
     FAST_TIMEOUT_MS,
     FAST_TIMEOUT_SECONDS,
@@ -49,13 +50,16 @@ DEFAULT_SQLITE_PATH = (
 MAX_EXPLAIN_CACHE_SIZE: int = 256
 _EXPLAIN_CACHE: OrderedDict[tuple[str, str, str, str, int], ExplainResponse] = OrderedDict()
 
-# Accounting code pattern forbidden in owner mode
+# Accounting code pattern forbidden in owner mode (includes 641, 6422, 811)
 _RE_OWNER_FORBIDDEN_ACCOUNTS = re.compile(
-    r"(?:\b(?:TK|tài\s*khoản)\s*(?:111|112|131|138|511|521|642|3331|3387|3388)\b"
+    r"(?:\b(?:TK|tài\s*khoản)\s*(?:111|112|131|138|511|521|641|642|6422|811|3331|3387|3388)\b"
     r"|\bNợ\s*/\s*Có\b"
-    r"|\b(?:Nợ|Có)\s*(?:TK\s*)?(?:111|112|131|138|511|521|642|3331|3387|3388)\b)",
+    r"|\b(?:Nợ|Có)\s*(?:TK\s*)?(?:111|112|131|138|511|521|641|642|6422|811|3331|3387|3388)\b)",
     re.IGNORECASE,
 )
+
+# Extract VND amounts written in Vietnamese format (e.g. 922.807đ, 552đ, 1.000.000 VND)
+_RE_VND_AMOUNT = re.compile(r"(?<![A-Za-z0-9_])(\d{1,3}(?:\.\d{3})+|\d+)\s*(?:đ|VND)\b", re.IGNORECASE)
 
 # Forbidden dispute/ticket phrasing for IN_TRANSIT proposals
 _RE_IN_TRANSIT_FORBIDDEN_ACTION = re.compile(
@@ -121,6 +125,62 @@ def _extract_canonical_evidence_refs(req: ExplainRequest) -> list[str]:
     return ordered
 
 
+def _default_required_attachments(req: ExplainRequest) -> list[str]:
+    """Deterministic checklist of attachments based on rootCauseCode and evidenceRecords."""
+    if req.isInTransit or req.rootCauseCode in ("IN_TRANSIT", "NONE"):
+        return []
+    ev = req.evidenceRecords
+    items: list[str] = []
+    if ev.contractId:
+        items.append(f"Hợp đồng / biểu phí áp dụng ({ev.contractId})")
+    if ev.paymentIds:
+        items.append(f"Lịch sử giao dịch cổng thanh toán ({', '.join(ev.paymentIds)})")
+    if ev.shipmentIds:
+        items.append(f"Biên bản giao hàng / mã vận đơn ({', '.join(ev.shipmentIds)})")
+    if ev.settlementIds or ev.bankStatementIds:
+        refs = [*ev.settlementIds, *ev.bankStatementIds]
+        items.append(f"Bảng kê quyết toán & sao kê ngân hàng ({', '.join(refs)})")
+    if ev.glJournalIds and req.changesBooks:
+        items.append(f"Phiếu đề xuất bút toán điều chỉnh sổ ({', '.join(ev.glJournalIds)})")
+    return items or [f"Hồ sơ đối soát đơn hàng {req.orderId}"]
+
+
+def _verify_vnd_numbers_grounded(output_text: str, req: ExplainRequest) -> None:
+    """Post-flight Zero-Arithmetic check: every VND amount in LLM text must be grounded in req."""
+    allowed: set[int] = {0, 1_000_000}
+    candidates = [
+        req.openExposureVnd,
+        req.gmvVnd,
+        req.customerPayableVnd,
+        req.contractualNetVnd,
+        req.actualSettledVnd,
+        req.feeBookedVnd,
+        req.contractualFeeVnd,
+        req.feeDiffVnd,
+        req.grossRefundVnd,
+    ]
+    for val in candidates:
+        if val is not None:
+            allowed.add(abs(val))
+    for t in req.opsTickets:
+        if t.amountClaimedVnd is not None:
+            allowed.add(abs(t.amountClaimedVnd))
+    # Derived deterministic differences already implied by input pairs (e.g. gross - net fee)
+    if req.customerPayableVnd and req.contractualNetVnd is not None:
+        allowed.add(abs(req.customerPayableVnd - req.contractualNetVnd))
+    if req.customerPayableVnd and req.openExposureVnd:
+        allowed.add(abs(req.customerPayableVnd - abs(req.openExposureVnd)))
+    if req.gmvVnd and req.contractualNetVnd is not None:
+        allowed.add(abs(req.gmvVnd - req.contractualNetVnd))
+    if req.contractualNetVnd is not None and req.actualSettledVnd:
+        allowed.add(abs(req.contractualNetVnd - req.actualSettledVnd))
+
+    for match in _RE_VND_AMOUNT.finditer(output_text):
+        num = int(match.group(1).replace(".", ""))
+        if num not in allowed:
+            raise ValueError(f"Ungrounded VND amount in LLM output: {num}")
+
+
 def build_deterministic_explain_fallback(req: ExplainRequest, latency_ms: float = 0.0) -> ExplainResponse:
     """Deterministic Zero-Arithmetic & Zero-PII fallback when Gemini times out, errors, or violates guardrails."""
     safe_req = ExplainRequest.model_validate(mask_pii(req.model_dump()))
@@ -129,7 +189,12 @@ def build_deterministic_explain_fallback(req: ExplainRequest, latency_ms: float 
     exposure_str = _format_vnd(safe_req.openExposureVnd)
     is_owner = safe_req.viewMode == "owner"
 
-    if safe_req.isInTransit or safe_req.rootCauseCode == "IN_TRANSIT":
+    if safe_req.rootCauseCode == "NONE" and not safe_req.isException and safe_req.openExposureVnd == 0:
+        cause_vi = f"Đơn {safe_req.orderId} ({refs_str}) đã đối soát khớp hoàn toàn, không phát sinh chênh lệch (0đ)."
+        proposal_vi = "Không cần hành động — đơn hàng đã hoàn tất đối soát."
+        draft_text = f"[KHỚP — NONE] Đơn {safe_req.orderId} đã đối soát khớp hoàn toàn, không cần tạo hồ sơ."
+        proposal_status: Literal["PROPOSED", "NO_ACTION"] = "NO_ACTION"
+    elif safe_req.isInTransit or safe_req.rootCauseCode == "IN_TRANSIT":
         deadline_vn = _format_date_vn(safe_req.graceDeadline or safe_req.expectedPayoutDate)
         cause_vi = (
             f"Đơn {safe_req.orderId} ({refs_str}) đang trong hạn chờ đối tác quyết toán tiền thu hộ COD, chưa phát sinh thất thoát (0đ)."
@@ -213,6 +278,7 @@ def build_deterministic_explain_fallback(req: ExplainRequest, latency_ms: float 
         proposalVi=proposal_vi,
         draftText=draft_text,
         evidenceRefs=refs,
+        requiredAttachments=_default_required_attachments(safe_req),
         modelUsed="deterministic-fallback",
         cached=False,
         fallbackUsed=True,
@@ -242,7 +308,8 @@ def explain_order(req: ExplainRequest, use_cache: bool = True) -> ExplainRespons
 
     canonical_refs = _extract_canonical_evidence_refs(safe_req)
     is_in_transit = safe_req.isInTransit or safe_req.rootCauseCode == "IN_TRANSIT"
-    proposal_status: Literal["PROPOSED", "NO_ACTION"] = "NO_ACTION" if is_in_transit else "PROPOSED"
+    is_no_action = is_in_transit or (safe_req.rootCauseCode == "NONE" and not safe_req.isException)
+    proposal_status: Literal["PROPOSED", "NO_ACTION"] = "NO_ACTION" if is_no_action else "PROPOSED"
 
     if not api_key or api_key == "your_gemini_api_key_here":
         return build_deterministic_explain_fallback(safe_req, latency_ms=0.5)
@@ -270,6 +337,7 @@ def explain_order(req: ExplainRequest, use_cache: bool = True) -> ExplainRespons
             model=model_name,
             system_instruction=system_instruction,
             input=prompt,
+            generation_config={"temperature": BRANCH1_TEMPERATURE},
             response_format={
                 "type": "text",
                 "mime_type": "application/json",
@@ -284,9 +352,13 @@ def explain_order(req: ExplainRequest, use_cache: bool = True) -> ExplainRespons
         # Post-validation 1: Zero-PII on LLM output
         assert_zero_pii(parsed.model_dump())
 
+        combined = f"{parsed.cause_vi} {parsed.proposal_vi} {parsed.draft_text}"
+
+        # Post-validation 1B: Zero-Arithmetic VND grounding check
+        _verify_vnd_numbers_grounded(combined, safe_req)
+
         # Post-validation 2: Owner mode must not leak accounting codes
         if safe_req.viewMode == "owner":
-            combined = f"{parsed.cause_vi} {parsed.proposal_vi} {parsed.draft_text}"
             if _RE_OWNER_FORBIDDEN_ACCOUNTS.search(combined):
                 raise ValueError("Owner mode output leaked accounting account code")
 
@@ -325,6 +397,7 @@ def explain_order(req: ExplainRequest, use_cache: bool = True) -> ExplainRespons
             proposalVi=proposal_vi,
             draftText=draft_text,
             evidenceRefs=grounded_refs,
+            requiredAttachments=parsed.required_attachments or _default_required_attachments(safe_req),
             modelUsed=model_name,
             cached=False,
             fallbackUsed=False,

@@ -265,3 +265,20 @@ def test_fail_closed_detector_catches_unmasked_pii() -> None:
     with pytest.raises(ValueError, match="Zero-PII violation"):
         assert_zero_pii(dirty_payload)
 
+
+
+def test_preserve_numeric_marketplace_channel_order_ref_and_tracking_no() -> None:
+    payload = {
+        "channel_order_ref": "94991899126326",
+        "channelOrderRef": "546904889398463106",
+        "trackingNo": "849102938471",
+        "bank_account": "19036281928374",
+        "buyer_phone": "0912345678",
+    }
+    masked = mask_pii(payload)
+    assert masked["channel_order_ref"] == "94991899126326"
+    assert masked["channelOrderRef"] == "546904889398463106"
+    assert masked["trackingNo"] == "849102938471"
+    assert masked["bank_account"] == "[ACCOUNT_MASKED]"
+    assert masked["buyer_phone"] == "[PHONE_MASKED]"
+    assert_zero_pii(masked)

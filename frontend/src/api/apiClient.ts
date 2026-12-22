@@ -204,7 +204,6 @@ export async function fetchAuditLogs(merchantId: MerchantId): Promise<AuditLogEn
     },
   );
   if (response.status === 404) {
-    // Graceful fallback before MS4-01 (PR #8) merges /audit-logs
     return [];
   }
   if (!response.ok) {
@@ -230,6 +229,33 @@ export async function fetchChannelAdvisory(merchantId: MerchantId): Promise<Chan
   if (!response.ok) {
     const err = await parseErrorBody(response);
     throw new ApiClientError(err.message ?? `Không tải được tư vấn kênh (${response.status})`, response.status, undefined, err.code);
+  }
+  return sanitizeUiPayload((await response.json()) as ChannelAdvisoryData);
+}
+
+export async function postChannelAdvisoryGuardrailTest(
+  merchantId: MerchantId,
+  userPrompt: string,
+): Promise<ChannelAdvisoryData> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/merchants/${encodeURIComponent(merchantId)}/channel-recommendation`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Active-Merchant-Id': merchantId,
+      },
+      body: JSON.stringify({ userPrompt }),
+    },
+  );
+  if (!response.ok) {
+    const err = await parseErrorBody(response);
+    throw new ApiClientError(
+      err.message ?? `Yêu cầu bị chặn (${response.status})`,
+      response.status,
+      undefined,
+      err.code,
+    );
   }
   return sanitizeUiPayload((await response.json()) as ChannelAdvisoryData);
 }

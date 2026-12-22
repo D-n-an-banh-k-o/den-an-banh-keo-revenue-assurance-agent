@@ -29,12 +29,8 @@ export function OrderDetailPage({
 }: OrderDetailPageProps) {
   const [copied, setCopied] = useState(false);
   const [approver1, setApprover1] = useState('Nguyễn Minh A');
-  const [approver2, setApprover2] = useState(order.approvalRequiredLevels === 2 ? 'Trần Thị B' : '');
-  const [note, setNote] = useState(
-    order.orderId === 'ORD-00373'
-      ? 'Đã đối chiếu sao kê BNK-000512, đồng ý tạo hồ sơ hoàn tiền VNPAY.'
-      : '',
-  );
+  const [approver2, setApprover2] = useState('');
+  const [note, setNote] = useState('');
   const [approvalStatus, setApprovalStatus] = useState<'PROPOSED' | 'APPROVED_SIMULATED'>('PROPOSED');
   const [conflictError, setConflictError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -164,7 +160,7 @@ export function OrderDetailPage({
             className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-[14px] font-semibold text-slate-800 shadow-2xs hover:bg-slate-50"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Màn 1</span>
+            <span>Tổng quan</span>
           </button>
           <span className="font-mono text-[18px] font-bold text-slate-900">{order.orderId}</span>
           <span className="rounded-full bg-blue-50 border border-blue-200 px-3 py-1 text-[13px] font-semibold text-blue-800">
@@ -197,7 +193,7 @@ export function OrderDetailPage({
               ? `Thu thừa khách: ${formatVnd(order.openExposureVnd)}`
               : order.openExposureVnd > 0
                 ? `Cần đòi: ${formatVnd(order.openExposureVnd, { showPlus: true })}`
-                : 'Phơi nhiễm: 0đ'}
+                : 'Chênh lệch dòng tiền: 0đ'}
           </span>
           <span
             className={`rounded-full px-4 py-1.5 text-[13px] font-bold ${
@@ -336,7 +332,8 @@ export function OrderDetailPage({
               <div className="flex flex-wrap items-center gap-1.5">
                 {liveAi && (
                   <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[12px] font-semibold text-emerald-800">
-                    {liveAi.modelUsed} • {liveAi.cached ? 'Cache Hit' : `${liveAi.latencyMs}ms`}
+                    {liveAi.fallbackUsed ? 'Mẫu chuẩn hệ thống' : liveAi.modelUsed} •{' '}
+                    {liveAi.cached ? 'Cache Hit' : `${liveAi.latencyMs}ms`}
                   </span>
                 )}
                 {aiLoading && (
@@ -362,6 +359,13 @@ export function OrderDetailPage({
             <div className="rounded-xl border border-dashed border-blue-400 bg-white p-3.5 font-mono text-[13px] text-slate-800 leading-relaxed">
               {activeDraftText}
             </div>
+
+            {liveAi?.requiredAttachments && liveAi.requiredAttachments.length > 0 && (
+              <div className="rounded-lg border border-blue-200 bg-white/90 px-3.5 py-2.5 text-[12px] text-slate-700">
+                <strong className="text-blue-900">Hồ sơ cần đính kèm:</strong>{' '}
+                {liveAi.requiredAttachments.join(' • ')}
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-3">
               <button
@@ -441,7 +445,7 @@ export function OrderDetailPage({
                     <span>{order.graceNote ?? 'Chưa cần hành động, chờ đến hết hạn ân hạn.'}</span>
                   </div>
                   <p>
-                    Hệ thống khóa toàn bộ khung phê duyệt và nút tạo ticket khiếu nại theo Luật Đỏ #4 (Chống báo động giả IN_TRANSIT).
+                    Hệ thống khóa toàn bộ khung phê duyệt và nút tạo ticket khiếu nại theo quy tắc chống báo động giả IN_TRANSIT.
                   </p>
                 </div>
               ) : approvalStatus === 'APPROVED_SIMULATED' ? (
@@ -451,14 +455,14 @@ export function OrderDetailPage({
                     <span>Đã duyệt (Mô phỏng) — APPROVED_SIMULATED</span>
                   </div>
                   <p>
-                    Đề xuất đã được ghi nhận bất biến vào Nhật ký Kiểm toán (Màn 3). Hệ thống không tự chuyển tiền hay sửa sổ gốc (Propose-Only).
+                    Đề xuất đã được ghi nhận bất biến vào Nhật ký Kiểm toán. Hệ thống không tự chuyển tiền hay sửa sổ gốc (Propose-Only).
                   </p>
                   <button
                     type="button"
                     onClick={onGoToAudit}
                     className="rounded-lg bg-emerald-700 px-4 py-2 text-[13px] font-semibold text-white hover:bg-emerald-800"
                   >
-                    Xem bản ghi tại Màn 3 (Nhật ký Kiểm toán) →
+                    Xem bản ghi tại Nhật ký Kiểm toán →
                   </button>
                 </div>
               ) : (
@@ -550,7 +554,7 @@ export function OrderDetailPage({
                   onClick={handleSubmitApproval}
                   className="rounded-xl bg-emerald-700 px-5 py-2.5 text-[14px] font-bold text-white shadow-xs hover:bg-emerald-800"
                 >
-                  ✓ Xác nhận duyệt (Mô phỏng) → Màn 3
+                  ✓ Xác nhận duyệt (Mô phỏng) → Nhật ký kiểm toán
                 </button>
               </div>
             )}
