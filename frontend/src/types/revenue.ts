@@ -46,6 +46,19 @@ export interface NonSalesItem {
   noteBadge?: string;
 }
 
+export interface AgeingBuckets {
+  bucket0To7DaysCount: number;
+  bucket0To7DaysVnd: number;
+  bucket8To30DaysCount: number;
+  bucket8To30DaysVnd: number;
+  bucket31To60DaysCount: number;
+  bucket31To60DaysVnd: number;
+  bucketOver60DaysCount: number;
+  bucketOver60DaysVnd: number;
+  inTransitCount: number;
+  inTransitVnd: number;
+}
+
 export interface DashboardKpiSummary {
   totalOrdersCount: number;
   totalRevenueVnd: number;
@@ -65,6 +78,7 @@ export interface DashboardKpiSummary {
   openExposureVnd?: number;
   customerMoneyExposureVnd?: number;
   merchantReceivableExposureVnd?: number;
+  ageingBuckets?: AgeingBuckets;
 }
 
 export interface MerchantDashboardData {
@@ -130,11 +144,20 @@ export interface OrderDetailData {
 
 export type AuditEventStatus =
   | 'APPROVED_SIMULATED'
+  | 'PENDING_SECOND_APPROVAL'
+  | 'PROPOSED'
+  | 'REJECTED'
   | 'BLOCKED_409'
   | 'AI_DRAFT'
   | 'CONSENT_GRANTED'
   | 'CONSENT_REVOKED'
-  | 'RECON_DONE';
+  | 'RECON_DONE'
+  | 'AUTH_LOGIN'
+  | 'AUTH_LOGOUT_REVOKED'
+  | 'AUTH_REGISTERED'
+  | 'AUTH_REFRESH_REUSE_REVOKED'
+  | 'AUTH_REVOKE_ALL'
+  | string;
 
 export interface AuditLogEntry {
   logId: string;
@@ -162,6 +185,14 @@ export interface VpbankProductCard {
   feeHighlight: string;
   feeSubtext: string;
   description: string;
+  whatWouldMakeVpbankBetterVi?: string;
+}
+
+export interface ChannelRecommendationBadge {
+  channelCode: string;
+  action: 'GIU' | 'DOI' | 'THEM' | 'BO';
+  rationaleVi: string;
+  kpiSnapshot: string;
 }
 
 export interface PaymentRailRisk {
@@ -174,17 +205,21 @@ export interface PaymentRailRisk {
 export interface ChannelAdvisoryData {
   merchantId: MerchantId;
   nonSalesFilteredLabel: string;
-  verifiedRevenueVnd: number;
+  verifiedRevenueVnd: number | null;
   channelErrors: ChannelErrorMetric[];
   aiRecommendation: string;
   vpbankProducts: VpbankProductCard[];
   neobizMigrationNote: string;
+  channelRecommendations?: ChannelRecommendationBadge[];
   threePaymentRailsRisk?: PaymentRailRisk[];
   dataGapsAndAssumptions?: string[];
   modelUsed?: string;
   cached?: boolean;
   fallbackUsed?: boolean;
   latencyMs?: number;
+  guardrailBlocked?: boolean;
+  guardrailCode?: string | null;
+  guardrailMessageVi?: string | null;
 }
 
 export interface OrderAiExplainResponse {
@@ -196,6 +231,7 @@ export interface OrderAiExplainResponse {
   proposalVi: string;
   draftText: string;
   evidenceRefs: string[];
+  requiredAttachments?: string[];
   modelUsed: string;
   cached: boolean;
   fallbackUsed: boolean;
@@ -233,6 +269,7 @@ export interface VerifiedRevenueResponse {
   consentedAt: string;
   verifiedSalesGmvVnd: number;
   verifiedSalesBankInflowVnd: number;
+  netVerifiedRevenueVnd?: number;
   excludedNonSalesAbsoluteVnd: number;
   excludedCapitalInjectionVnd: number;
   salesOrdersCount: number;

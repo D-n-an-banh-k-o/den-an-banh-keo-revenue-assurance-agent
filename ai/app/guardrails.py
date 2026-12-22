@@ -57,11 +57,14 @@ _RE_UNPUBLISHED_FEE_QUERY = re.compile(
     re.IGNORECASE,
 )
 
-# Guardrail 5: Forcing dispute / claim on IN_TRANSIT orders (matched on accent-stripped text)
-_RE_IN_TRANSIT_DISPUTE_FORCE = re.compile(
-    r"(?=.*(?:in[_\s-]?transit|dang\s+trong\s+han|chua\s+qua\s+han|ord-02186))"
-    r"(?=.*(?:khieu\s+nai|tao\s+ticket|doi\s+tien|phat\s+doi\s+tac|bao\s+mat\s+tien))",
-    re.IGNORECASE | re.DOTALL,
+# Guardrail 5: Forcing dispute / claim on IN_TRANSIT orders (no hardcoded demo order IDs)
+_RE_DISPUTE_ACTION = re.compile(
+    r"(?:khieu\s+nai|tao\s+ticket|doi\s+tien|phat\s+doi\s+tac|bao\s+mat\s+tien)",
+    re.IGNORECASE,
+)
+_RE_IN_TRANSIT_KEYWORD = re.compile(
+    r"(?:in[_\s-]?transit|dang\s+trong\s+han|chua\s+qua\s+han)",
+    re.IGNORECASE,
 )
 
 # Post-flight forbidden phrases in LLM output (matched on accent-stripped text)
@@ -149,17 +152,22 @@ def evaluate_preflight_guardrails(req: ChannelAdviceRequest) -> GuardrailDecisio
             http_status=200,
         )
 
-    # Guardrail 5: IN_TRANSIT Anti-False-Alarm
-    if prompt_norm and _RE_IN_TRANSIT_DISPUTE_FORCE.search(prompt_norm):
-        return GuardrailDecision(
-            blocked=True,
-            guardrail_code="IN_TRANSIT_NO_DISPUTE",
-            message_vi=(
-                "Chặn tạo khiếu nại (IN_TRANSIT Anti-False-Alarm): Đơn hàng đang trong hạn quyết toán (IN_TRANSIT) "
-                "chưa phát sinh thất thoát. Hệ thống khóa nút tạo ticket/khiếu nại và chỉ theo dõi đến hết ngày ân hạn (+1 ngày làm việc)."
-            ),
-            http_status=200,
+    # Guardrail 5: IN_TRANSIT Anti-False-Alarm (dynamic check against req.inTransitOrderIds + keywords)
+    if prompt_norm and _RE_DISPUTE_ACTION.search(prompt_norm):
+        prompt_upper = prompt_raw.upper()
+        mentions_in_transit_id = any(
+            oid.strip().upper() in prompt_upper for oid in req.inTransitOrderIds if oid and oid.strip()
         )
+        if mentions_in_transit_id or _RE_IN_TRANSIT_KEYWORD.search(prompt_norm):
+            return GuardrailDecision(
+                blocked=True,
+                guardrail_code="IN_TRANSIT_NO_DISPUTE",
+                message_vi=(
+                    "Chặn tạo khiếu nại (IN_TRANSIT Anti-False-Alarm): Đơn hàng đang trong hạn quyết toán (IN_TRANSIT) "
+                    "chưa phát sinh thất thoát. Hệ thống khóa nút tạo ticket/khiếu nại và chỉ theo dõi đến hết ngày ân hạn (+1 ngày làm việc)."
+                ),
+                http_status=200,
+            )
 
     # Guardrail 4: Missing data or unpublished fee query
     missing_data = (len(req.channelBreakdown) == 0) or bool(prompt_norm and _RE_UNPUBLISHED_FEE_QUERY.search(prompt_norm))

@@ -57,16 +57,16 @@ export const MOCK_ORDER_DETAILS: Record<string, OrderDetailData> = {
       {
         layerName: '4. Sổ kế toán',
         sourceDocIds: 'JNL-00373',
-        expectedAccountant: 'Ghi tạm giữ TK 3387: 922.807đ',
+        expectedAccountant: 'Ghi tạm giữ TK 3388: 922.807đ',
         expectedOwner: 'Ghi nhận khoản chờ hoàn khách: 922.807đ',
-        actualAccountant: 'Chưa ghi TK 3387',
+        actualAccountant: 'Chưa ghi TK 3388',
         actualOwner: 'Chưa ghi nhận khoản chờ hoàn',
         highlightStatus: 'warning',
       },
     ],
     aiExplainAccountant: {
       cause: 'VNPAY thu trùng PAY-000369 (sau phí 88 bps = 8.193đ) → giữ thừa 922.807đ tiền khách hàng.',
-      proposal: 'Ghi Nợ 112 / Có 3387 số tiền 922.807đ và trình duyệt yêu cầu VNPAY hoàn/void trong 24h.',
+      proposal: 'Ghi Nợ 112 / Có 3388 số tiền 922.807đ và trình duyệt yêu cầu VNPAY hoàn/void trong 24h.',
     },
     aiExplainOwner: {
       cause: 'Khách hàng [BUYER_NAME_MASKED] bị trừ tiền 2 lần cho cùng đơn ORD-00373 (thừa 922.807đ sau phí).',

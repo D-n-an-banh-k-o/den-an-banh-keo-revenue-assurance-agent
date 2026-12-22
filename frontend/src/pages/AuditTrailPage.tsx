@@ -1,7 +1,57 @@
 import { ChevronDown, ChevronUp, Code2, Download, Lock, Search, ShieldCheck } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { AuditEventStatus, AuditLogEntry } from '../types/revenue';
+import { formatAuditTimestamp } from '../utils/format';
 import { sanitizeUiPayload } from '../utils/piiGuard';
+
+const STATUS_LABEL_VI_MAP: Record<string, string> = {
+  APPROVED_SIMULATED: 'Đã duyệt (Mô phỏng)',
+  PENDING_SECOND_APPROVAL: 'Chờ người duyệt cấp 2',
+  PROPOSED: 'Đề xuất chờ duyệt',
+  REJECTED: 'Đã từ chối',
+  BLOCKED_409: 'Bị chặn duyệt (409)',
+  CONSENT_GRANTED: 'Đã đồng ý chia sẻ doanh thu',
+  CONSENT_REVOKED: 'Đã rút lại quyền chia sẻ',
+  AI_DRAFT: 'AI tạo bản nháp',
+  RECON_DONE: 'Hoàn tất đối soát',
+  AUTH_LOGIN: 'Đăng nhập hệ thống',
+  AUTH_LOGOUT_REVOKED: 'Đăng xuất (Thu hồi phiên)',
+  AUTH_REGISTERED: 'Đăng ký tài khoản',
+  AUTH_REFRESH_REUSE_REVOKED: 'Cảnh báo dùng lại phiên (Đã khóa)',
+  AUTH_REVOKE_ALL: 'Đăng xuất tất cả thiết bị',
+};
+
+const CONTROL_NOTE_VI_MAP: Record<string, string> = {
+  AUTH_LOGIN: 'Xác thực phiên hợp lệ',
+  AUTH_LOGOUT_REVOKED: 'Đã thu hồi phiên đăng nhập',
+  AUTH_REGISTERED: 'Tạo tài khoản mới',
+  AUTH_REFRESH_REUSE_REVOKED: 'Khóa phiên do tái sử dụng token',
+  AUTH_REVOKE_ALL: 'Thu hồi toàn bộ phiên đang mở',
+};
+
+const RE_UPPER_SNAKE = /^[A-Z][A-Z0-9_]{2,}$/;
+
+function humanizeStatusLabel(status: string, statusLabel?: string): string {
+  if (statusLabel && !RE_UPPER_SNAKE.test(statusLabel.trim())) {
+    return statusLabel;
+  }
+  return STATUS_LABEL_VI_MAP[status] ?? STATUS_LABEL_VI_MAP[statusLabel ?? ''] ?? 'Sự kiện hệ thống';
+}
+
+function humanizeControlNote(status: string, controlNote?: string): string {
+  const trimmed = (controlNote ?? '').trim();
+  if (!trimmed) return CONTROL_NOTE_VI_MAP[status] ?? 'Ghi nhận tự động';
+  if (RE_UPPER_SNAKE.test(trimmed)) {
+    return CONTROL_NOTE_VI_MAP[trimmed] ?? CONTROL_NOTE_VI_MAP[status] ?? 'Kiểm soát hệ thống';
+  }
+  return trimmed.replace(/\bSYSTEM_GUARD\b/g, 'Hệ thống tự động chặn');
+}
+
+function humanizeApproverSummary(summary?: string): string {
+  const trimmed = (summary ?? '').trim();
+  if (!trimmed) return '—';
+  return trimmed.replace(/\bSYSTEM_GUARD\b/g, 'Hệ thống tự động chặn');
+}
 
 interface AuditTrailPageProps {
   logs: AuditLogEntry[];
@@ -47,9 +97,18 @@ export function AuditTrailPage({ logs }: AuditTrailPageProps) {
         return 'bg-emerald-100 text-emerald-800';
       case 'BLOCKED_409':
       case 'CONSENT_REVOKED':
+      case 'REJECTED':
         return 'bg-red-100 text-red-800';
       case 'AI_DRAFT':
         return 'bg-blue-100 text-blue-800';
+      case 'AUTH_LOGIN':
+      case 'AUTH_REGISTERED':
+        return 'bg-sky-100 text-sky-800';
+      case 'AUTH_LOGOUT_REVOKED':
+      case 'AUTH_REFRESH_REUSE_REVOKED':
+      case 'AUTH_REVOKE_ALL':
+      case 'PENDING_SECOND_APPROVAL':
+        return 'bg-amber-100 text-amber-900';
       default:
         return 'bg-slate-100 text-slate-700';
     }
@@ -94,10 +153,12 @@ export function AuditTrailPage({ logs }: AuditTrailPageProps) {
           >
             <option value="ALL">Tất cả</option>
             <option value="APPROVED_SIMULATED">Đã duyệt (Mô phỏng)</option>
-            <option value="BLOCKED_409">Bị chặn (409)</option>
+            <option value="PENDING_SECOND_APPROVAL">Chờ người duyệt cấp 2</option>
+            <option value="BLOCKED_409">Bị chặn duyệt (409)</option>
             <option value="AI_DRAFT">AI tạo bản nháp</option>
-            <option value="CONSENT_GRANTED">Đã cấp quyền Consent</option>
-            <option value="CONSENT_REVOKED">Đã rút lại Consent</option>
+            <option value="CONSENT_GRANTED">Đã đồng ý chia sẻ doanh thu</option>
+            <option value="CONSENT_REVOKED">Đã rút lại quyền chia sẻ</option>
+            <option value="AUTH_LOGIN">Đăng nhập hệ thống</option>
             <option value="RECON_DONE">Hoàn tất đối soát</option>
           </select>
         </div>
@@ -152,25 +213,31 @@ export function AuditTrailPage({ logs }: AuditTrailPageProps) {
                           : 'hover:bg-slate-50'
                       }`}
                     >
-                      <td className="px-4 py-3 font-mono font-semibold text-slate-900">
+                      <td className="whitespace-nowrap px-4 py-3 font-mono font-semibold text-slate-900">
                         {log.logId}
                       </td>
-                      <td className="px-4 py-3 tabular-nums text-slate-600">{log.timestamp}</td>
-                      <td className="px-4 py-3 font-mono font-semibold text-slate-900">
+                      <td className="whitespace-nowrap px-4 py-3 tabular-nums text-slate-600">
+                        {formatAuditTimestamp(log.timestamp)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 font-mono font-semibold text-slate-900">
                         {log.targetId}
                       </td>
                       <td className="px-4 py-3">
                         <span
-                          className={`inline-block rounded-full px-2.5 py-0.5 text-[13px] font-semibold ${getStatusBadgeClass(
+                          className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-[13px] font-semibold ${getStatusBadgeClass(
                             log.status,
                           )}`}
                         >
-                          {log.statusLabel}
+                          {humanizeStatusLabel(log.status, log.statusLabel)}
                         </span>
                       </td>
                       <td className="px-4 py-3 font-mono text-slate-700">{log.evidenceSummary}</td>
-                      <td className="px-4 py-3 text-slate-800">{log.approverSummary}</td>
-                      <td className="px-4 py-3 font-medium text-slate-700">{log.controlNote}</td>
+                      <td className="px-4 py-3 text-slate-800">
+                        {humanizeApproverSummary(log.approverSummary)}
+                      </td>
+                      <td className="px-4 py-3 font-medium text-slate-700">
+                        {humanizeControlNote(log.status, log.controlNote)}
+                      </td>
                     </tr>
                   );
                 })
@@ -197,7 +264,7 @@ export function AuditTrailPage({ logs }: AuditTrailPageProps) {
                   activeLog.status,
                 )}`}
               >
-                {activeLog.statusLabel} ({activeLog.status})
+                {humanizeStatusLabel(activeLog.status, activeLog.statusLabel)}
               </span>
             </div>
 
@@ -226,13 +293,19 @@ export function AuditTrailPage({ logs }: AuditTrailPageProps) {
           <div className="grid grid-cols-1 gap-3 text-[13px] md:grid-cols-3">
             <div className="min-w-0 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
               <div className="text-[12px] font-medium text-slate-500">Người duyệt 1 / 2</div>
-              <div className="mt-1 font-semibold text-slate-900">{activeLog.approverSummary}</div>
-              <div className="mt-0.5 text-[12px] text-slate-500">Thời điểm: {activeLog.timestamp}</div>
+              <div className="mt-1 font-semibold text-slate-900">
+                {humanizeApproverSummary(activeLog.approverSummary)}
+              </div>
+              <div className="mt-0.5 text-[12px] text-slate-500">
+                Thời điểm: {formatAuditTimestamp(activeLog.timestamp)}
+              </div>
             </div>
 
             <div className="min-w-0 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
               <div className="text-[12px] font-medium text-slate-500">Kiểm soát &amp; Chốt chặn</div>
-              <div className="mt-1 font-semibold text-slate-900">{activeLog.controlNote}</div>
+              <div className="mt-1 font-semibold text-slate-900">
+                {humanizeControlNote(activeLog.status, activeLog.controlNote)}
+              </div>
               <div className="mt-0.5 text-[12px] text-slate-500">
                 Merchant: <span className="font-mono">{activeLog.merchantId}</span> • Zero-PII
               </div>

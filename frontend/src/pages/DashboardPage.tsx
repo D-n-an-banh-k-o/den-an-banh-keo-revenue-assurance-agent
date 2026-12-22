@@ -111,9 +111,78 @@ export function DashboardPage({ data, viewMode, onInspectOrder }: DashboardPageP
               <span className="h-2 w-2 rounded-full bg-emerald-600" aria-hidden="true" />
               <span>Tiền đang về tài khoản</span>
             </div>
-            <div className="mt-1 text-[22px] font-bold text-emerald-700">Đúng hạn</div>
-            <div className="mt-1 text-[13px] text-slate-500">Chưa cần khiếu nại</div>
+            <div className="mt-1 tabular-nums text-[22px] font-bold text-emerald-700">
+              {kpi.greenCount > 0 ? `${kpi.greenCount} đơn đúng hạn` : 'Không có đơn chờ'}
+            </div>
+            <div className="mt-1 text-[13px] text-slate-500">
+              {kpi.greenCount > 0
+                ? `${formatVnd(kpi.greenAmountVnd)} • Chưa cần khiếu nại`
+                : 'Tất cả đơn đã quyết toán'}
+            </div>
           </div>
+        </section>
+      )}
+
+      {/* Compact Reconciliation KPI (§6.2) & Ageing Buckets Strip (Accountant Mode) */}
+      {viewMode === 'accountant' && (kpi.matchRate !== undefined || kpi.ageingBuckets) && (
+        <section
+          aria-label="Chỉ số đối soát và tuổi nợ"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-[13px] shadow-2xs"
+        >
+          <div className="flex flex-wrap items-center gap-4">
+            {kpi.matchRate !== undefined && (
+              <span>
+                <span className="text-slate-500">Tỷ lệ khớp: </span>
+                <strong className="tabular-nums font-bold text-slate-900">
+                  {kpi.matchRate.toFixed(2).replace('.', ',')}%
+                </strong>
+              </span>
+            )}
+            {kpi.effectiveFeeBps !== undefined && (
+              <span>
+                <span className="text-slate-500">Phí hiệu dụng: </span>
+                <strong className="tabular-nums font-bold text-slate-900">
+                  {kpi.effectiveFeeBps} bps
+                </strong>
+              </span>
+            )}
+            {kpi.deductionsVnd !== undefined && (
+              <span>
+                <span className="text-slate-500">Tổng khấu trừ: </span>
+                <strong className="tabular-nums font-bold text-slate-900">
+                  {formatVnd(kpi.deductionsVnd)}
+                </strong>
+              </span>
+            )}
+            {kpi.avgSettlementDays !== undefined && (
+              <span>
+                <span className="text-slate-500">Quyết toán TB: </span>
+                <strong className="tabular-nums font-bold text-slate-900">
+                  {kpi.avgSettlementDays.toFixed(2).replace('.', ',')} ngày
+                </strong>
+              </span>
+            )}
+          </div>
+
+          {kpi.ageingBuckets && (
+            <div className="flex flex-wrap items-center gap-2 text-[12px]">
+              <span className="font-semibold text-slate-600">Tuổi nợ:</span>
+              <span className="rounded-md bg-slate-100 px-2 py-0.5 tabular-nums text-slate-700">
+                0–7n: <strong>{kpi.ageingBuckets.bucket0To7DaysCount}</strong>
+              </span>
+              <span className="rounded-md bg-slate-100 px-2 py-0.5 tabular-nums text-slate-700">
+                8–30n: <strong>{kpi.ageingBuckets.bucket8To30DaysCount}</strong>
+              </span>
+              <span className="rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 tabular-nums text-amber-900">
+                31–60n: <strong>{kpi.ageingBuckets.bucket31To60DaysCount}</strong> (
+                {formatVnd(kpi.ageingBuckets.bucket31To60DaysVnd)})
+              </span>
+              <span className="rounded-md bg-red-50 border border-red-200 px-2 py-0.5 tabular-nums text-red-800">
+                &gt;60n: <strong>{kpi.ageingBuckets.bucketOver60DaysCount}</strong> (
+                {formatVnd(kpi.ageingBuckets.bucketOver60DaysVnd)})
+              </span>
+            </div>
+          )}
         </section>
       )}
 

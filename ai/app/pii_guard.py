@@ -219,7 +219,12 @@ def _mask_personal_ck(match: re.Match[str]) -> str:
     return f"{TOKEN_BUYER_NAME} {suffix}"
 
 
-def _mask_free_text(text: str) -> str:
+NON_ACCOUNT_REF_KEYS: frozenset[str] = frozenset(
+    {"channelorderref", "orderid", "providertxnid", "trackingno"}
+)
+
+
+def _mask_free_text(text: str, mask_account: bool = True) -> str:
     masked = text
     masked = RE_EMAIL.sub(TOKEN_EMAIL, masked)
     masked = RE_CCCD_LABELED.sub(TOKEN_TAX_ID, masked)
@@ -228,7 +233,8 @@ def _mask_free_text(text: str) -> str:
     masked = RE_PHONE_SPACED.sub(TOKEN_PHONE, masked)
     masked = RE_ADDRESS_LINE.sub(TOKEN_ADDRESS, masked)
     masked = RE_PERSONAL_CK.sub(_mask_personal_ck, masked)
-    masked = RE_BANK_ACCOUNT.sub(TOKEN_ACCOUNT, masked)
+    if mask_account:
+        masked = RE_BANK_ACCOUNT.sub(TOKEN_ACCOUNT, masked)
     return masked
 
 
@@ -255,6 +261,8 @@ def _mask_value(value: Any, key: str | None = None) -> Any:
             norm_key = _normalize_key(key)
             if norm_key in EXACT_KEY_TOKEN_MAP:
                 return EXACT_KEY_TOKEN_MAP[norm_key]
+            if norm_key in NON_ACCOUNT_REF_KEYS:
+                return _mask_free_text(value, mask_account=False)
             if norm_key == "counterparty":
                 if _is_known_entity(value):
                     return value
@@ -292,7 +300,7 @@ def find_pii_leaks(payload: Any, path: str = "$") -> list[str]:
             leaks.append(f"{path}: email_detected")
         if RE_PHONE_FULL.search(payload) or RE_PHONE_PARTIAL.search(payload) or RE_PHONE_SPACED.search(payload):
             leaks.append(f"{path}: phone_detected")
-        if last_key not in {"channelorderref", "orderid", "providertxnid"} and RE_BANK_ACCOUNT.search(payload):
+        if last_key not in NON_ACCOUNT_REF_KEYS and RE_BANK_ACCOUNT.search(payload):
             leaks.append(f"{path}: account_number_detected")
         if RE_CCCD_LABELED.search(payload):
             leaks.append(f"{path}: tax_or_id_detected")

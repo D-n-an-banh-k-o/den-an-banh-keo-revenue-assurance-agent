@@ -21,7 +21,9 @@ from app.guardrails import (
 from app.pii_guard import assert_zero_pii, mask_pii
 from app.prompts import (
     BRANCH2_ADVISORY_SYSTEM_INSTRUCTION,
-    FAST_TIMEOUT_MS,
+    BRANCH2_TEMPERATURE,
+    FAST_FAILOVER_TIMEOUT_MS,
+    FAST_FAILOVER_TIMEOUT_SECONDS,
     MODEL_TIERS,
     PRO_TIMEOUT_MS,
     PRO_TIMEOUT_SECONDS,
@@ -132,6 +134,10 @@ def _build_deterministic_vpbank_alternatives(req: ChannelAdviceRequest) -> list[
                 f"Phù hợp thay thế chuyển khoản thường/QR tĩnh để tạo VietQR động theo đơn, chống giả bill, tự khớp giao dịch, "
                 f"gom dòng tiền bán hàng về {banking_app} và tách bạch dòng tiền cá nhân/phi doanh thu."
             ),
+            whatWouldMakeVpbankBetterVi=(
+                "VPBank sẽ vượt trội rõ rệt khi công bố API webhook tự khớp mã đơn theo thời gian thực "
+                "và xác nhận phạm vi miễn phí MDR trong gói Zero Fee SME 2026 [Assumption]."
+            ),
         ),
         VpbankAlternativeItem(
             productId="EcomPay",
@@ -145,9 +151,13 @@ def _build_deterministic_vpbank_alternatives(req: ChannelAdviceRequest) -> list[
             ),
             assumptionNotes=(
                 "[Assumption] Chu kỳ quyết toán T+N và định dạng file/API đối soát EcomPay chưa công bố công khai; "
-                "phí ví/cổng ngoài (MoMo, VNPay, OnePay) ghi nhận [Không công bố — theo hợp đồng], không gán cho VPBank."
+                "phí ví/cổng ngoài ghi nhận [Không công bố — theo hợp đồng], không gán cho VPBank."
             ),
             comparisonVi=ecompay_comparison,
+            whatWouldMakeVpbankBetterVi=(
+                "VPBank EcomPay sẽ vượt trội hơn cổng ngoài khi cam kết SLA quyết toán T+1/T+2 rõ ràng, "
+                "cấp file/API đối soát chi tiết theo từng giao dịch và ưu đãi phí MID cổng quốc tế cho SME tăng trưởng [Assumption]."
+            ),
         ),
         VpbankAlternativeItem(
             productId="SmartPOS",
@@ -164,6 +174,10 @@ def _build_deterministic_vpbank_alternatives(req: ChannelAdviceRequest) -> list[
                 "Phù hợp doanh nghiệp SME có quầy thu ngân giá trị thẻ cao; hiện doanh số POS sandbox chưa đạt ngưỡng 60.000.000đ/tháng "
                 "nên cần tính phí thuê 200.000đ/tháng vào bài toán chi phí."
             ),
+            whatWouldMakeVpbankBetterVi=(
+                "SmartPOS sẽ kinh tế hơn khi doanh số quẹt thẻ tại quầy đạt từ 60.000.000đ/tháng để được miễn phí thuê máy 200.000đ/tháng, "
+                "hoặc VPBank có gói miễn phí thuê thiết bị năm đầu cho SME gom dòng tiền về NEOBiz [Assumption]."
+            ),
         ),
         VpbankAlternativeItem(
             productId="SoftPOS",
@@ -179,6 +193,10 @@ def _build_deterministic_vpbank_alternatives(req: ChannelAdviceRequest) -> list[
             comparisonVi=(
                 "Lựa chọn chi phí cố định thấp nhất (50.000đ/tháng) trên điện thoại NFC qua VPBank NEO / NEO Accept "
                 "cho Hộ kinh doanh hoặc điểm bán chưa muốn đầu tư máy POS cứng."
+            ),
+            whatWouldMakeVpbankBetterVi=(
+                "SoftPOS sẽ vượt trội nhất khi VPBank miễn phí duy trì 50.000đ/tháng cho Hộ kinh doanh mở mới "
+                "và đồng bộ hóa đơn điện tử/sổ thu chi ngay trên VPBank NEO [Assumption]."
             ),
         ),
     ]
@@ -373,6 +391,7 @@ def _invoke_gemini_once(
         model=model_name,
         system_instruction=BRANCH2_ADVISORY_SYSTEM_INSTRUCTION,
         input=prompt,
+        generation_config={"temperature": BRANCH2_TEMPERATURE},
         response_format={
             "type": "text",
             "mime_type": "application/json",
@@ -437,6 +456,8 @@ def _ground_live_advisory_output(
                     "theo nguyên tắc tối ưu chi phí, chỉ nên bật cổng quốc tế (700.000đ/MID/tháng) khi merchant có đủ doanh số thẻ quốc tế."
                 ).strip()
 
+        better_vi = (llm_item.whatWouldMakeVpbankBetterVi or "").strip() or base.whatWouldMakeVpbankBetterVi
+
         grounded_vpbank.append(
             VpbankAlternativeItem(
                 productId=prod_id,
@@ -445,6 +466,7 @@ def _ground_live_advisory_output(
                 publicFee20260801=base.publicFee20260801,
                 assumptionNotes=base.assumptionNotes,
                 comparisonVi=comparison,
+                whatWouldMakeVpbankBetterVi=better_vi,
             )
         )
 
@@ -553,7 +575,7 @@ def advise_channels(req: ChannelAdviceRequest, use_cache: bool = True) -> Channe
     prompt = build_branch2_advisory_prompt(json.dumps(safe_dict, ensure_ascii=False))
     candidate_tiers = [
         (MODEL_TIERS["PRO"], PRO_TIMEOUT_MS, PRO_TIMEOUT_SECONDS),
-        (MODEL_TIERS["FAST"], FAST_TIMEOUT_MS * 2, 30.0),
+        (MODEL_TIERS["FAST"], FAST_FAILOVER_TIMEOUT_MS, FAST_FAILOVER_TIMEOUT_SECONDS),
     ]
 
     t0 = time.perf_counter()

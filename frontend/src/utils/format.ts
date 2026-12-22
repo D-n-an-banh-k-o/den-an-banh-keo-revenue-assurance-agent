@@ -13,3 +13,16 @@ export function formatVnd(amount: number, options?: { showPlus?: boolean }): str
   return `${absFormatted}đ`;
 }
 
+/**
+ * Format ISO-8601 audit timestamp into compact Vietnamese "dd/MM/yyyy HH:mm:ss".
+ * Preserves friendly labels such as "Vừa xong" or pre-formatted strings.
+ */
+export function formatAuditTimestamp(iso: string): string {
+  if (!iso) return '';
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})/);
+  if (m) {
+    return `${m[3]}/${m[2]}/${m[1]} ${m[4]}`;
+  }
+  return iso;
+}
+
