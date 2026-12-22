@@ -472,6 +472,115 @@ class SecurityGuardTest {
     }
 
     @Test
+    void audit12FormatsVietnameseAuditLabelsAndSystemGuardSummary() throws Exception {
+        // 1. Trigger IN_TRANSIT BLOCKED_409 on ORD-02186 and verify no SYSTEM_GUARD leaks
+        mockMvc.perform(post("/api/merchants/MCH-018/orders/ORD-02186/approve")
+                        .header("X-Active-Merchant-Id", "MCH-018")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"approver1":""}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IN_TRANSIT_LOCKED_409"));
+
+        MvcResult mch18Audit = mockMvc.perform(get("/api/merchants/MCH-018/audit-logs")
+                        .param("status", "BLOCKED_409")
+                        .param("q", "ORD-02186")
+                        .header("X-Active-Merchant-Id", "MCH-018"))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode blockedNode = objectMapper.readTree(mch18Audit.getResponse().getContentAsString()).get(0);
+        assertThat(blockedNode.get("statusLabel").asText()).isEqualTo("Bị chặn duyệt (409)");
+        assertThat(blockedNode.get("approverSummary").asText()).isEqualTo("Hệ thống tự động chặn");
+        assertThat(blockedNode.get("approverSummary").asText()).doesNotContain("SYSTEM_GUARD");
+
+        // 2. Historical AUTH_* / RECON_DONE / unknown event records stored in audit_logs
+        Map<String, String> expectedStatusLabels = Map.of(
+                "AUTH_LOGIN", "Đăng nhập hệ thống",
+                "AUTH_LOGOUT_REVOKED", "Đăng xuất (Thu hồi phiên)",
+                "AUTH_REGISTERED", "Đăng ký tài khoản",
+                "AUTH_REFRESH_REUSE_REVOKED", "Cảnh báo dùng lại phiên (Đã khóa)",
+                "AUTH_REVOKE_ALL", "Đăng xuất tất cả thiết bị",
+                "RECON_DONE", "Hoàn tất đối soát",
+                "CUSTOM_UNKNOWN_EVENT", "Sự kiện hệ thống"
+        );
+        int idx = 1;
+        for (String eventType : expectedStatusLabels.keySet()) {
+            appJdbc.sql("""
+                    INSERT INTO audit_logs (
+                        log_id, merchant_id, request_id, order_id, actor, event_type,
+                        source_records_json, detail_masked, created_at,
+                        actor_1, actor_2, action, status_after, evidence_summary, control_note, raw_json
+                    ) VALUES (?, ?, NULL, NULL, ?, ?, '[]', ?, ?, NULL, NULL, ?, ?, ?, ?, '{}')
+                    """)
+                    .params(
+                            "AUD-TEST12-" + idx,
+                            "MCH-012",
+                            "CUSTOM_UNKNOWN_EVENT".equals(eventType) ? "SYSTEM_GUARD" : "user@example.com",
+                            eventType,
+                            eventType,
+                            "2026-12-22T10:00:0" + idx + "+07:00",
+                            eventType,
+                            eventType,
+                            "Sự kiện kiểm thử " + eventType,
+                            eventType
+                    )
+                    .update();
+            idx++;
+        }
+
+        MvcResult mch12LogsRes = mockMvc.perform(get("/api/merchants/MCH-012/audit-logs")
+                        .header("X-Active-Merchant-Id", "MCH-012"))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode mch12Logs = objectMapper.readTree(mch12LogsRes.getResponse().getContentAsString());
+        assertThat(mch12Logs.size()).isGreaterThanOrEqualTo(expectedStatusLabels.size());
+
+        Pattern upperSnakePattern = Pattern.compile("^[A-Z][A-Z0-9_]{2,}$");
+        for (JsonNode row : mch12Logs) {
+            String status = row.get("status").asText();
+            String statusLabel = row.get("statusLabel").asText();
+            String controlNote = row.get("controlNote").asText();
+            String approverSummary = row.get("approverSummary").asText();
+
+            if (expectedStatusLabels.containsKey(status)) {
+                assertThat(statusLabel).isEqualTo(expectedStatusLabels.get(status));
+            }
+            assertThat(upperSnakePattern.matcher(statusLabel).matches()).isFalse();
+            assertThat(upperSnakePattern.matcher(controlNote).matches()).isFalse();
+            assertThat(approverSummary).doesNotContain("SYSTEM_GUARD");
+            if ("CUSTOM_UNKNOWN_EVENT".equals(status)) {
+                assertThat(approverSummary).isEqualTo("Hệ thống tự động chặn");
+                assertThat(controlNote).isEqualTo("Kiểm soát hệ thống");
+            }
+        }
+
+        // 3. Non-blocked SYSTEM/empty-actor events (RECON_DONE / PROPOSED) MUST NOT be falsified as "Hệ thống tự động chặn"
+        appJdbc.sql("""
+                INSERT INTO audit_logs (
+                    log_id, merchant_id, request_id, order_id, actor, event_type,
+                    source_records_json, detail_masked, created_at,
+                    actor_1, actor_2, action, status_after, evidence_summary, control_note, raw_json
+                ) VALUES ('AUD-SYS-RECON', 'MCH-012', NULL, NULL, 'SYSTEM', 'RECON_DONE', '[]', 'RECON_DONE',
+                          '2026-12-22T10:05:00+07:00', NULL, NULL, 'RECON_DONE', 'RECON_DONE', 'Đối soát định kỳ', 'RECON_DONE', '{}'),
+                         ('AUD-SYS-PROP', 'MCH-012', NULL, NULL, '', 'PROPOSED', '[]', 'PROPOSED',
+                          '2026-12-22T10:05:01+07:00', NULL, NULL, 'PROPOSE', 'PROPOSED', 'Tạo đề xuất', 'Đề xuất chờ duyệt', '{}')
+                """).update();
+        MvcResult nonBlockedRes = mockMvc.perform(get("/api/merchants/MCH-012/audit-logs")
+                        .header("X-Active-Merchant-Id", "MCH-012"))
+                .andExpect(status().isOk())
+                .andReturn();
+        for (JsonNode row : objectMapper.readTree(nonBlockedRes.getResponse().getContentAsString())) {
+            if ("AUD-SYS-RECON".equals(row.get("logId").asText())) {
+                assertThat(row.get("approverSummary").asText()).isEqualTo("Hệ thống");
+            }
+            if ("AUD-SYS-PROP".equals(row.get("logId").asText())) {
+                assertThat(row.get("approverSummary").asText()).isEqualTo("Chưa có người duyệt");
+            }
+        }
+    }
+
+    @Test
     void audit01LocksDiscoveryRawPiiAndEnforcesConsentNetRevenueAndErrorContracts() throws Exception {
         // 1. Raw discovery endpoints MUST be removed (404 Not Found)
         mockMvc.perform(get("/api/discovery/fixed-orders"))

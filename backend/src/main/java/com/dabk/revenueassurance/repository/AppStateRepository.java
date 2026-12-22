@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -21,6 +22,8 @@ public class AppStateRepository {
 
     private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {};
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
+    private static final Pattern UPPER_SNAKE_CODE_PATTERN = Pattern.compile("^[A-Z][A-Z0-9_]{2,}$");
+    private static final String SYSTEM_AUTO_BLOCK_LABEL = "Hệ thống tự động chặn";
 
     private final JdbcClient appJdbc;
     private final ObjectMapper objectMapper;
@@ -223,7 +226,7 @@ public class AppStateRepository {
                             srcIds,
                             evidenceSummary != null ? evidenceSummary : detailMasked,
                             approverSummary,
-                            controlNote != null ? controlNote : detailMasked,
+                            resolveControlNote(controlNote, detailMasked, eventType),
                             rawMap
                     );
                 })
@@ -327,20 +330,72 @@ public class AppStateRepository {
         if (actor1 != null && !actor1.isBlank()) {
             return "BLOCKED_409".equals(eventType) ? actor1 + " → Thiếu cấp 2!" : actor1 + " ✓";
         }
-        return actorFallback != null ? actorFallback : "SYSTEM";
+        String fallback = actorFallback != null ? actorFallback.strip() : "";
+        if ("SYSTEM_GUARD".equalsIgnoreCase(fallback) || "BLOCKED_409".equals(eventType)) {
+            return SYSTEM_AUTO_BLOCK_LABEL;
+        }
+        if (fallback.isEmpty() || "SYSTEM".equalsIgnoreCase(fallback)) {
+            return "PROPOSED".equals(eventType) ? "Chưa có người duyệt" : "Hệ thống";
+        }
+        return actorFallback;
     }
 
     private String resolveStatusLabel(String eventType) {
-        return switch (eventType) {
+        if (eventType == null || eventType.isBlank()) {
+            return "Sự kiện hệ thống";
+        }
+        return switch (eventType.strip()) {
             case "APPROVED_SIMULATED" -> "Đã duyệt (Mô phỏng)";
-            case "PENDING_SECOND_APPROVAL" -> "Chờ duyệt cấp 2";
-            case "PROPOSED" -> "Đề xuất (Chờ duyệt)";
+            case "PENDING_SECOND_APPROVAL" -> "Chờ người duyệt cấp 2";
+            case "PROPOSED" -> "Đề xuất chờ duyệt";
             case "REJECTED" -> "Đã từ chối";
-            case "BLOCKED_409" -> "Bị chặn (409)";
-            case "CONSENT_GRANTED" -> "Đã cấp quyền Consent";
-            case "CONSENT_REVOKED" -> "Đã rút lại Consent";
+            case "BLOCKED_409" -> "Bị chặn duyệt (409)";
+            case "CONSENT_GRANTED" -> "Đã đồng ý chia sẻ doanh thu";
+            case "CONSENT_REVOKED" -> "Đã rút lại quyền chia sẻ";
             case "AI_DRAFT" -> "AI tạo bản nháp";
-            default -> eventType;
+            case "RECON_DONE" -> "Hoàn tất đối soát";
+            case "AUTH_LOGIN" -> "Đăng nhập hệ thống";
+            case "AUTH_LOGOUT_REVOKED" -> "Đăng xuất (Thu hồi phiên)";
+            case "AUTH_REGISTERED" -> "Đăng ký tài khoản";
+            case "AUTH_REFRESH_REUSE_REVOKED" -> "Cảnh báo dùng lại phiên (Đã khóa)";
+            case "AUTH_REVOKE_ALL" -> "Đăng xuất tất cả thiết bị";
+            default -> "Sự kiện hệ thống";
+        };
+    }
+
+    private String resolveControlNote(String controlNote, String detailMasked, String eventType) {
+        String candidate = (controlNote != null && !controlNote.isBlank())
+                ? controlNote.strip()
+                : (detailMasked != null && !detailMasked.isBlank() ? detailMasked.strip() : "");
+        if (candidate.isEmpty()) {
+            return mapTechnicalCodeToControlNote(eventType != null ? eventType.strip() : "", "Kiểm soát hệ thống");
+        }
+        String mapped = mapTechnicalCodeToControlNote(candidate, null);
+        if (mapped != null) {
+            return mapped;
+        }
+        if (UPPER_SNAKE_CODE_PATTERN.matcher(candidate).matches()) {
+            return mapTechnicalCodeToControlNote(eventType != null ? eventType.strip() : "", "Kiểm soát hệ thống");
+        }
+        return candidate;
+    }
+
+    private String mapTechnicalCodeToControlNote(String code, String defaultText) {
+        return switch (code) {
+            case "AUTH_LOGIN" -> "Xác thực phiên hợp lệ";
+            case "AUTH_LOGOUT_REVOKED" -> "Đã thu hồi phiên đăng nhập";
+            case "AUTH_REGISTERED" -> "Khởi tạo tài khoản hợp lệ";
+            case "AUTH_REFRESH_REUSE_REVOKED" -> "Khóa phiên do tái sử dụng token";
+            case "AUTH_REVOKE_ALL" -> "Thu hồi toàn bộ phiên đăng nhập";
+            case "IN_TRANSIT_LOCKED_409" -> "Khóa thao tác đơn đang trong hạn quyết toán";
+            case "NO_ACTION_ORDER_409" -> "Chặn thao tác do đơn đã khớp hoàn toàn";
+            case "MAKER_CHECKER_CONFLICT_409" -> "Kiểm soát Maker-Checker chặn xung đột duyệt (409)";
+            case "SYSTEM_GUARD" -> SYSTEM_AUTO_BLOCK_LABEL;
+            case "CONSENT_GRANTED" -> "Mở khóa Verified Revenue";
+            case "CONSENT_REVOKED" -> "Khóa lại Verified Revenue";
+            case "RECON_DONE" -> "Hoàn tất đối soát tất định";
+            case "AI_DRAFT" -> "AI tạo bản nháp (Propose-Only)";
+            default -> defaultText;
         };
     }
 

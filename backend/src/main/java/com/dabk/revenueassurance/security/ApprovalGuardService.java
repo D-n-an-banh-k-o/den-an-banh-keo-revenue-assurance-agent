@@ -585,7 +585,9 @@ public class ApprovalGuardService {
         rawJson.put("buyer", PiiMasker.BUYER_NAME_MASKED);
         rawJson.put("account", PiiMasker.ACCOUNT_MASKED);
 
-        String actorSummary = actor1 != null ? actor1 : "SYSTEM_GUARD";
+        String actorSummary = (actor1 != null && !actor1.isBlank())
+                ? actor1
+                : ("BLOCKED_409".equals(eventType) ? "Hệ thống tự động chặn" : "Hệ thống");
         appStateRepository.insertAuditLog(
                 logId,
                 merchantId,
