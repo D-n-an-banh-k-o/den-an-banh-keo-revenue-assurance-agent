@@ -24,7 +24,7 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
               <div className="flex items-center gap-2">
                 <span className="h-2.5 w-2.5 rounded-full bg-amber-500" aria-hidden="true" />
                 <h2 className="text-[15px] font-bold text-amber-950">
-                  VIỆC CẦN KIỂM TRA (XẾP DANH SÁCH DỌC — {actionableOrders.length} ĐƠN)
+                  VIỆC CẦN KIỂM TRA ({actionableOrders.length} ĐƠN)
                 </h2>
               </div>
               <span className="rounded-full bg-amber-50 border border-amber-200 px-3 py-0.5 text-[13px] font-medium text-amber-900">
@@ -121,7 +121,6 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
 
           <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-[13px] text-slate-500">
             <span>*Đơn cần sửa sổ cần 2 người xác nhận (Chủ hộ + Kế toán dịch vụ [Assumption]).</span>
-            <span className="font-medium text-amber-800">↕ Cuộn dọc khi có nhiều đơn hơn</span>
           </div>
         </div>
       </section>

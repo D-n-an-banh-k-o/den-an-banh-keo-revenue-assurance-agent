@@ -330,10 +330,12 @@ public class AppStateRepository {
         if (actor1 != null && !actor1.isBlank()) {
             return "BLOCKED_409".equals(eventType) ? actor1 + " → Thiếu cấp 2!" : actor1 + " ✓";
         }
-        if (actorFallback == null || actorFallback.isBlank()
-                || "SYSTEM_GUARD".equalsIgnoreCase(actorFallback.strip())
-                || "SYSTEM".equalsIgnoreCase(actorFallback.strip())) {
+        String fallback = actorFallback != null ? actorFallback.strip() : "";
+        if ("SYSTEM_GUARD".equalsIgnoreCase(fallback) || "BLOCKED_409".equals(eventType)) {
             return SYSTEM_AUTO_BLOCK_LABEL;
+        }
+        if (fallback.isEmpty() || "SYSTEM".equalsIgnoreCase(fallback)) {
+            return "PROPOSED".equals(eventType) ? "Chưa có người duyệt" : "Hệ thống";
         }
         return actorFallback;
     }

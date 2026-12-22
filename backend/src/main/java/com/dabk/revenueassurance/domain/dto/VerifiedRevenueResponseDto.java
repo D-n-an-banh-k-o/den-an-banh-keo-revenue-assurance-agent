@@ -9,6 +9,7 @@ public record VerifiedRevenueResponseDto(
         String consentedAt,
         long verifiedSalesGmvVnd,
         long verifiedSalesBankInflowVnd,
+        long netVerifiedRevenueVnd,
         long excludedNonSalesAbsoluteVnd,
         long excludedCapitalInjectionVnd,
         long customerMoneyExposureVnd,

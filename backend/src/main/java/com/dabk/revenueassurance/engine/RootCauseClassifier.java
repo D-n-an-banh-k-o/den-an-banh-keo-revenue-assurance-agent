@@ -123,7 +123,7 @@ public class RootCauseClassifier {
             return buildResult(
                     RootCauseCode.DUPLICATE_CAPTURE, contractualNet1Tx, actualSettledNet, exposure,
                     schedule, selected, primaryPayment, true,
-                    "Thu trung " + validPayments.size() + " giao dich thanh cong; exposure=" + exposure + " VND.");
+                    "Thu trùng " + validPayments.size() + " giao dịch thành công; chênh lệch=" + exposure + " VND.");
         }
 
         // P1 (#2): CANCEL_NOT_REFUNDED — cancelled order with collected money and no refund
@@ -132,7 +132,7 @@ public class RootCauseClassifier {
             return buildResult(
                     RootCauseCode.CANCEL_NOT_REFUNDED, contractualNet1Tx, actualSettledNet, exposure,
                     schedule, selected, primaryPayment, true,
-                    "Don da huy nhung da thu tien va chua co giao dich hoan khach.");
+                    "Đơn đã hủy nhưng đã thu tiền và chưa có giao dịch hoàn khách.");
         }
 
         // P2 (#3): CHARGEBACK — card dispute debit on bank_statement
@@ -141,7 +141,7 @@ public class RootCauseClassifier {
             return buildResult(
                     RootCauseCode.CHARGEBACK, contractualNet1Tx, actualSettledNet, exposure,
                     schedule, selected, primaryPayment, true,
-                    "Bi ghi no tranh chap the tren sao ke (" + chargebackAmountSum + " VND).");
+                    "Bị ghi nợ tranh chấp thẻ trên sao kê (" + chargebackAmountSum + " VND).");
         }
 
         // Check money not yet settled (settledLines empty -> IN_TRANSIT vs COD_NOT_REMITTED vs SETTLEMENT_LATE)
@@ -150,19 +150,19 @@ public class RootCauseClassifier {
                 return buildResult(
                         RootCauseCode.IN_TRANSIT, amounts.contractualNetVnd(), 0L, 0L,
                         schedule, selected, primaryPayment, false,
-                        "Chua can hanh dong, cho den het ngay " + schedule.graceDeadline() + " (+1 ngay an han).");
+                        "Chưa cần hành động, chờ đến hết ngày " + schedule.graceDeadline() + " (+1 ngày ân hạn).");
             }
             if ("COD".equals(primaryPayment.methodCode())) {
                 long codExposure = computeCodExposure(orderCodShipments, contractualNet1Tx);
                 return buildResult(
                         RootCauseCode.COD_NOT_REMITTED, contractualNet1Tx, 0L, codExposure,
                         schedule, selected, primaryPayment, false,
-                        "COD da thu ho nhung qua han nop ve (expected=" + schedule.expectedPayoutDate() + ").");
+                        "COD đã thu hộ nhưng quá hạn nộp về (dự kiến=" + schedule.expectedPayoutDate() + ").");
             }
             return buildResult(
                     RootCauseCode.SETTLEMENT_LATE, contractualNet1Tx, 0L, contractualNet1Tx,
                     schedule, selected, primaryPayment, false,
-                    "Giao dich da qua han quyet toan (+1 grace=" + schedule.graceDeadline() + ") nhung chua co payout.");
+                    "Giao dịch đã quá hạn quyết toán (+1 ngày ân hạn=" + schedule.graceDeadline() + ") nhưng chưa có payout.");
         }
 
         // Settled cases: check P2 money-at-risk differences first, then P3 accounting/allocation
@@ -180,7 +180,7 @@ public class RootCauseClassifier {
             return buildResult(
                     RootCauseCode.PAYOUT_NETTING, contractualNet1Tx, actualSettledNet, actualPenalty,
                     schedule, selected, primaryPayment, false,
-                    "Bi phat payout " + actualPenalty + " VND du giao dung han cam ket.");
+                    "Bị phạt payout " + actualPenalty + " VND dù giao đúng hạn cam kết.");
         }
 
         // P2: FEE_OVERCHARGE — actual charged fee exceeds effective contract fee
@@ -189,7 +189,7 @@ public class RootCauseClassifier {
             return buildResult(
                     RootCauseCode.FEE_OVERCHARGE, contractualNet1Tx, actualSettledNet, exposure,
                     schedule, selected, primaryPayment, false,
-                    "Phi thuc thu (" + actualFee + ") cao hon hop dong (" + amounts.processingFeeVnd() + ").");
+                    "Phí thực thu (" + actualFee + ") cao hơn hợp đồng (" + amounts.processingFeeVnd() + ").");
         }
 
         // P2: SHIPPING_OMITTED — direct channel buyer paid shipping, but settlement omitted customer shipping
@@ -201,7 +201,7 @@ public class RootCauseClassifier {
             return buildResult(
                     RootCauseCode.SHIPPING_OMITTED, contractualNet1Tx, actualSettledNet, exposure,
                     schedule, selected, primaryPayment, false,
-                    "Payout thieu phi ship khach da tra (" + exposure + " VND).");
+                    "Payout thiếu phí vận chuyển khách đã trả (" + exposure + " VND).");
         }
 
         // P3: ORDER_MAPPING_ERROR (Khóa nối #4)
@@ -209,7 +209,7 @@ public class RootCauseClassifier {
             return buildResult(
                     RootCauseCode.ORDER_MAPPING_ERROR, contractualNet1Tx, actualSettledNet, 0L,
                     schedule, selected, primaryPayment, true,
-                    "OMS gan nham order_id tren payment; da anh xa dung theo provider_order_ref.");
+                    "OMS gắn nhầm mã đơn trên giao dịch cổng; đã ánh xạ đúng theo mã đơn kênh.");
         }
 
         // P3: REFUND_NOT_SYNCED — gateway refunded & deducted payout, but GL/AR still records revenue 511
@@ -217,7 +217,7 @@ public class RootCauseClassifier {
             return buildResult(
                     RootCauseCode.REFUND_NOT_SYNCED, contractualNet1Tx, actualSettledNet, 0L,
                     schedule, selected, primaryPayment, true,
-                    "Cong da hoan tien va tru payout nhung so sach chua dao doanh thu 511/VAT 3331.");
+                    "Cổng đã hoàn tiền và trừ payout nhưng sổ sách chưa đảo doanh thu 511/VAT 3331.");
         }
 
         // P3: Bookkeeping accrual gaps against AR subledger (exposure = 0, is_exception = 1)
@@ -227,33 +227,33 @@ public class RootCauseClassifier {
                     return buildResult(
                             RootCauseCode.STALE_FEE_SCHEDULE, contractualNet1Tx, actualSettledNet, 0L,
                             schedule, selected, primaryPayment, true,
-                            "Payout dung bieu moi (" + amounts.processingFeeVnd()
-                                    + "), so noi bo van tinh bieu cu (" + ar.feeBookedVnd() + ").");
+                            "Payout đúng biểu phí mới (" + amounts.processingFeeVnd()
+                                    + "), sổ nội bộ vẫn tính biểu phí cũ (" + ar.feeBookedVnd() + ").");
                 }
                 if (ar.feeBookedVnd() == 0 && ar.openArVnd() > 0) {
                     return buildResult(
                             RootCauseCode.FEE_NOT_ACCRUED, contractualNet1Tx, actualSettledNet, 0L,
                             schedule, selected, primaryPayment, true,
-                            "Tien net da ve dung nhung so chua hach toan phi cong (" + amounts.processingFeeVnd() + ").");
+                            "Tiền net đã về đúng nhưng sổ chưa hạch toán phí cổng (" + amounts.processingFeeVnd() + ").");
                 }
             }
             if (actualCommission > 0 && ar.commissionBookedVnd() == 0) {
                 return buildResult(
                         RootCauseCode.COMMISSION_NOT_ACCRUED, contractualNet1Tx, actualSettledNet, 0L,
                         schedule, selected, primaryPayment, true,
-                        "Payout da tru hoa hong (" + actualCommission + ") nhung so chua ghi 6422.");
+                        "Payout đã trừ hoa hồng (" + actualCommission + ") nhưng sổ chưa ghi TK 6422.");
             }
             if (actualWithholding > 0 && ar.withholdingBookedVnd() == 0) {
                 return buildResult(
                         RootCauseCode.WITHHOLDING_NOT_ACCRUED, contractualNet1Tx, actualSettledNet, 0L,
                         schedule, selected, primaryPayment, true,
-                        "Payout da tru khoan khau tru gia lap (" + actualWithholding + ") nhung so chua ghi 811.");
+                        "Payout đã trừ khoản khấu trừ giả lập (" + actualWithholding + ") nhưng sổ chưa ghi TK 811.");
             }
             if (order.discountPlatformVnd() > 0 && ar.liability3387Vnd() > 0) {
                 return buildResult(
                         RootCauseCode.PLATFORM_SUBSIDY_MISSING, contractualNet1Tx, actualSettledNet, 0L,
                         schedule, selected, primaryPayment, true,
-                        "Payout co tro gia san (" + order.discountPlatformVnd() + ") nhung dang treo thua tren TK 3387.");
+                        "Payout có trợ giá sàn (" + order.discountPlatformVnd() + ") nhưng đang treo thừa trên TK 3387.");
             }
         }
 
@@ -261,7 +261,7 @@ public class RootCauseClassifier {
         return buildResult(
                 RootCauseCode.NONE, contractualNet1Tx, actualSettledNet, 0L,
                 schedule, selected, primaryPayment, false,
-                "Don, phi hop dong, payout, sao ke va so ke toan da khop hoan toan.");
+                "Đơn, phí hợp đồng, payout, sao kê và sổ kế toán đã khớp hoàn toàn.");
     }
 
     private ClassificationOutput classifyCashOrder(
@@ -279,7 +279,7 @@ public class RootCauseClassifier {
                     cashShortageVnd,
                     null, null, false, false, false, affectsBooks, levels,
                     null, cashPay.providerCode(), cashPay.methodCode(),
-                    "Kiem quy tien mat cuoi ca thieu " + cashShortageVnd + " VND (RULE-04)."
+                    "Kiểm quỹ tiền mặt cuối ca thiếu " + cashShortageVnd + " VND (RULE-04)."
             );
         }
         return new ClassificationOutput(
@@ -289,7 +289,7 @@ public class RootCauseClassifier {
                 0L,
                 null, null, false, false, false, false, 0,
                 null, cashPay.providerCode(), cashPay.methodCode(),
-                "Don tien mat khop kiem quy (bypass SLA payout)."
+                "Đơn tiền mặt khớp kiểm quỹ (miễn kiểm tra SLA payout)."
         );
     }
 
@@ -311,7 +311,7 @@ public class RootCauseClassifier {
                         order.customerPayableVnd(), actualSettledNet, 0L,
                         null, null, false, true, false, true, 2,
                         null, order.channelCode(), "UNKNOWN",
-                        "Don bi gan nham payment tren OMS (da chuyen payment sang don dung theo provider_order_ref); can dieu chinh phan bo so sach."
+                        "Đơn bị gắn nhầm giao dịch thanh toán trên OMS (đã chuyển giao dịch sang đơn đúng theo mã đơn kênh); cần điều chỉnh phân bổ sổ sách."
                 );
             }
             // No payment in gateway while OMS/books closed as paid
@@ -323,14 +323,14 @@ public class RootCauseClassifier {
                         order.customerPayableVnd(), actualSettledNet, order.customerPayableVnd(),
                         null, null, false, true, false, true, 2,
                         null, order.channelCode(), "UNKNOWN",
-                        "OMS & so ke toan da chot thu nhung khong co giao dich cong & sao ke."
+                        "OMS & sổ kế toán đã chốt thu nhưng không có giao dịch cổng & sao kê."
                 );
             }
             return new ClassificationOutput(
                     RootCauseCode.NONE, null, 0L, 0L, null, null,
                     false, false, false, false, 0,
                     null, order.channelCode(), "NONE",
-                    "Don chua phat sinh thanh toan."
+                    "Đơn chưa phát sinh thanh toán."
             );
         }
 
@@ -347,7 +347,7 @@ public class RootCauseClassifier {
                     null, 0L, order.customerPayableVnd(),
                     null, null, false, true, false, true, 2,
                     selected.contract().contractId(), p.providerCode(), p.methodCode(),
-                    "Cong thanh toan bao failed nhung OMS/so da ghi nhan thanh toan."
+                    "Cổng thanh toán báo thất bại nhưng OMS/sổ đã ghi nhận thanh toán."
             );
         }
 
@@ -360,7 +360,7 @@ public class RootCauseClassifier {
                     partialAmounts.exposureNetBasisVnd(), actualSettledNet, shortage,
                     null, null, false, true, false, false, levels,
                     selected.contract().contractId(), p.providerCode(), p.methodCode(),
-                    "Khach thanh toan thieu: da thu " + p.amountVnd() + " / " + order.customerPayableVnd() + " VND."
+                    "Khách thanh toán thiếu: đã thu " + p.amountVnd() + " / " + order.customerPayableVnd() + " VND."
             );
         }
 
@@ -371,8 +371,8 @@ public class RootCauseClassifier {
                         order.customerPayableVnd(), matchedUnmatchedTransfer.amountVnd(), 0L,
                         null, null, false, false, false, true, 2,
                         selected.contract().contractId(), p.providerCode(), p.methodCode(),
-                        "Tien da vao sao ke (" + matchedUnmatchedTransfer.statementLineId()
-                                + ") nhung thieu ma don; khop theo so tien & ngay."
+                        "Tiền đã vào sao kê (" + matchedUnmatchedTransfer.statementLineId()
+                                + ") nhưng thiếu mã đơn; khớp theo số tiền & ngày."
                 );
             }
             return new ClassificationOutput(
@@ -380,7 +380,7 @@ public class RootCauseClassifier {
                     order.customerPayableVnd(), 0L, 0L,
                     null, null, false, false, false, true, 2,
                     selected.contract().contractId(), p.providerCode(), p.methodCode(),
-                    "Don chuyen khoan cho doi ung sao ke ngan hang."
+                    "Đơn chuyển khoản chờ đối ứng sao kê ngân hàng."
             );
         }
 
@@ -402,7 +402,7 @@ public class RootCauseClassifier {
                         null, 0L, heldNet,
                         null, internalGrace, false, true, selected.railAssumedDomestic(), false, levels,
                         selected.contract().contractId(), p.providerCode(), p.methodCode(),
-                        "Giao dich bi nha cung cap giu tien (hold) va da qua an han (" + internalGrace + ")."
+                        "Giao dịch bị nhà cung cấp giữ tiền (hold) và đã quá ân hạn (" + internalGrace + ")."
                 );
             }
             return new ClassificationOutput(
@@ -410,7 +410,7 @@ public class RootCauseClassifier {
                     null, 0L, 0L,
                     internalExpected, internalGrace, true, false, false, false, 0,
                     selected.contract().contractId(), p.providerCode(), p.methodCode(),
-                    "Chua can hanh dong, cho den het ngay " + internalGrace + " (+1 ngay an han)."
+                    "Chưa cần hành động, chờ đến hết ngày " + internalGrace + " (+1 ngày ân hạn)."
             );
         }
 
@@ -420,7 +420,7 @@ public class RootCauseClassifier {
                 null, 0L, 0L,
                 null, null, true, false, false, false, 0,
                 selected.contract().contractId(), p.providerCode(), p.methodCode(),
-                "Don COD dang van chuyen / cho doi soat trong han."
+                "Đơn COD đang vận chuyển / chờ đối soát trong hạn."
         );
     }
 

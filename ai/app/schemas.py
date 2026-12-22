@@ -59,6 +59,21 @@ class EvidenceRecordsInput(BaseModel):
         return [] if v is None else list(v)
 
 
+class OpsTicketInput(BaseModel):
+    """PII-masked ops ticket linked to an order."""
+
+    ticketId: str = ""
+    status: str = ""
+    amountClaimedVnd: int | None = None
+    symptom: str = ""
+    latestNote: str = ""
+
+    @field_validator("ticketId", "status", "symptom", "latestNote", mode="before")
+    @classmethod
+    def _none_to_empty_ticket_str(cls, v: Any) -> str:
+        return "" if v is None else str(v)
+
+
 class ExplainRequest(BaseModel):
     """Input sent from Spring Boot (:8080) to POST /internal/explain (null-safe for Java JSON)."""
 
@@ -83,6 +98,12 @@ class ExplainRequest(BaseModel):
     changesBooks: bool = False
     contractInfo: str = ""
     ownerTeamAndSla: str = ""
+    overdueDays: int | None = None
+    feeBookedVnd: int | None = None
+    contractualFeeVnd: int | None = None
+    feeDiffVnd: int | None = None
+    grossRefundVnd: int | None = None
+    opsTickets: list[OpsTicketInput] = Field(default_factory=list)
     evidenceRecords: EvidenceRecordsInput
 
     @field_validator(
@@ -96,6 +117,11 @@ class ExplainRequest(BaseModel):
     def _none_to_empty_str(cls, v: Any) -> str:
         return "" if v is None else str(v)
 
+    @field_validator("opsTickets", mode="before")
+    @classmethod
+    def _none_to_empty_tickets(cls, v: Any) -> list[Any]:
+        return [] if v is None else list(v)
+
 
 class LlmExplainOutput(BaseModel):
     """Strict Structured JSON returned by Gemini FAST for Branch 1."""
@@ -104,13 +130,17 @@ class LlmExplainOutput(BaseModel):
         description="Giải thích ngắn gọn 1-2 câu nguyên nhân gốc bằng tiếng Việt có dấu, trích dẫn chính xác mã chứng từ gốc."
     )
     proposal_vi: str = Field(
-        description="Đề xuất hành động ở trạng thái chờ duyệt (Propose-Only) hoặc khẳng định chưa cần hành động với đơn IN_TRANSIT."
+        description="Đề xuất hành động ở trạng thái chờ duyệt (Propose-Only) hoặc khẳng định chưa cần hành động với đơn IN_TRANSIT / NONE."
     )
     draft_text: str = Field(
         description="Bản nháp email/ticket khiếu nại, hoàn tiền hoặc điều chỉnh sổ ở trạng thái [DRAFT - CHỜ DUYỆT] kèm mã chứng từ gốc."
     )
     evidence_refs: list[str] = Field(
         description="Danh sách mã chứng từ gốc trích trực tiếp từ evidenceRecords."
+    )
+    required_attachments: list[str] = Field(
+        default_factory=list,
+        description="Danh sách chứng từ/tài liệu đính kèm cần thiết khi gửi hồ sơ hoàn tiền, khiếu nại hoặc điều chỉnh sổ.",
     )
 
 
@@ -133,6 +163,7 @@ class ExplainResponse(BaseModel):
     proposalVi: str
     draftText: str
     evidenceRefs: list[str]
+    requiredAttachments: list[str] = Field(default_factory=list)
     modelUsed: str
     cached: bool
     fallbackUsed: bool
@@ -213,6 +244,9 @@ class ChannelAdviceRequest(BaseModel):
     greenAmountVnd: int = 0
     inTransitCount: int = 0
     channelBreakdown: list[ChannelBreakdownInput] = Field(default_factory=list)
+    providerBreakdown: list[dict[str, Any]] = Field(default_factory=list)
+    topRootCauses: list[dict[str, Any]] = Field(default_factory=list)
+    inTransitOrderIds: list[str] = Field(default_factory=list)
     salesVsNonSales: SalesVsNonSalesInput = Field(default_factory=SalesVsNonSalesInput)
     rmRiskSignals: RmRiskSignalsInput = Field(default_factory=RmRiskSignalsInput)
     userPrompt: str = ""
@@ -222,7 +256,7 @@ class ChannelAdviceRequest(BaseModel):
     def _none_to_empty_str_adv(cls, v: Any) -> str:
         return "" if v is None else str(v)
 
-    @field_validator("channelBreakdown", mode="before")
+    @field_validator("channelBreakdown", "providerBreakdown", "topRootCauses", "inTransitOrderIds", mode="before")
     @classmethod
     def _none_to_empty_channels(cls, v: Any) -> list[Any]:
         return [] if v is None else list(v)
@@ -255,6 +289,10 @@ class VpbankAlternativeItem(BaseModel):
     publicFee20260801: str
     assumptionNotes: str
     comparisonVi: str
+    whatWouldMakeVpbankBetterVi: str = Field(
+        default="",
+        description="Điều kiện cụ thể để sản phẩm VPBank này vượt trội hơn phương án hiện tại (Case §6.3 vế 3).",
+    )
 
 
 class LlmChannelAdviceOutput(BaseModel):

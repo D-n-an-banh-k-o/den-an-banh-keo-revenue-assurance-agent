@@ -1,4 +1,4 @@
-"""FastAPI AI Service (:8001) — Branch 1 Explain & Remediation (Zero-PII, Zero-Arithmetic)."""
+"""FastAPI AI Service (:8001) — Branch 1 Explain & Branch 2 Channel Advisory (Zero-PII, Zero-Arithmetic)."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from app.schemas import (
 
 app = FastAPI(
     title="AI Merchant Revenue Assurance Service",
-    version="0.2.0",
+    version="1.0.0",
     description="Tầng 2 Controlled Probabilistic AI (Zero-PII, Zero-Arithmetic, Propose-Only).",
 )
 
@@ -27,6 +27,7 @@ def health() -> dict[str, object]:
     return {
         "status": "ok",
         "service": "ai-revenue-assurance",
+        "version": "1.0.0",
         "models": MODEL_TIERS,
         "zeroPii": True,
         "zeroArithmetic": True,
@@ -34,8 +35,19 @@ def health() -> dict[str, object]:
 
 
 @app.post("/internal/explain", response_model=ExplainResponse)
-def internal_explain(req: ExplainRequest) -> ExplainResponse:
+def internal_explain(
+    req: ExplainRequest,
+    x_active_merchant_id: str | None = Header(default=None, alias="X-Active-Merchant-Id"),
+) -> ExplainResponse:
     """Branch 1 (FAST): Explain reconciliation order by viewMode + 1-click Propose-Only draft."""
+    if x_active_merchant_id and x_active_merchant_id.strip().upper() != req.merchantId.strip().upper():
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                f"403 Forbidden (Tenant Isolation): Header X-Active-Merchant-Id ({x_active_merchant_id}) "
+                f"không khớp với merchantId ({req.merchantId})."
+            ),
+        )
     try:
         return explain_order(req, use_cache=True)
     except ValueError as exc:
@@ -57,12 +69,6 @@ def internal_channel_advice(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(mask_pii(str(exc)))[:120]) from exc
 
-    if (
-        result.guardrailBlocked
-        and result.guardrailCode == "TENANT_ISOLATION"
-        and effective_req.activeMerchantId
-        and effective_req.activeMerchantId.strip().upper() != effective_req.merchantId.strip().upper()
-    ):
+    if result.guardrailBlocked and result.guardrailCode == "TENANT_ISOLATION":
         raise HTTPException(status_code=403, detail=result.guardrailMessageVi or "403 Forbidden: Tenant Isolation")
     return result
-

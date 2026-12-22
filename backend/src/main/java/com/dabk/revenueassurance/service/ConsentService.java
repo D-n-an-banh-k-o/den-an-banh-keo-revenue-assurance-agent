@@ -151,6 +151,8 @@ public class ConsentService {
 
         MerchantDashboardResponse dashboard = merchantKpiService.getDashboard(merchantId, "accountant");
         var salesSummary = dashboard.kpi().salesVsNonSales();
+        long netVerifiedRevenueVnd = salesSummary.salesBankInflowVnd()
+                + Math.min(0L, dashboard.kpi().customerMoneyExposureVnd());
         return new VerifiedRevenueResponseDto(
                 merchantId,
                 dashboard.merchant().name(),
@@ -160,6 +162,7 @@ public class ConsentService {
                 consent.consentedAt(),
                 salesSummary.salesGmvVnd(),
                 salesSummary.salesBankInflowVnd(),
+                netVerifiedRevenueVnd,
                 salesSummary.nonSalesTotalAbsoluteVnd(),
                 salesSummary.nonSalesCapitalInjectionVnd(),
                 dashboard.kpi().customerMoneyExposureVnd(),

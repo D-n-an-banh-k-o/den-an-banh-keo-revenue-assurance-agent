@@ -1,13 +1,19 @@
 package com.dabk.revenueassurance.service;
 
+import com.dabk.revenueassurance.domain.dto.EvidenceRecordsDto;
 import com.dabk.revenueassurance.domain.dto.MerchantDashboardResponse;
 import com.dabk.revenueassurance.domain.dto.OrderDetailResponse;
 import com.dabk.revenueassurance.domain.exception.TenantForbiddenException;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -30,17 +36,20 @@ public class AiProxyService {
 
     private final OrderEvidenceService orderEvidenceService;
     private final MerchantKpiService merchantKpiService;
+    private final ConsentService consentService;
     private final RestClient restClient;
 
     public AiProxyService(
             OrderEvidenceService orderEvidenceService,
             MerchantKpiService merchantKpiService,
+            ConsentService consentService,
             @Value("${app.ai.base-url:http://localhost:8001}") String aiBaseUrl) {
         this.orderEvidenceService = orderEvidenceService;
         this.merchantKpiService = merchantKpiService;
+        this.consentService = consentService;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(3));
-        factory.setReadTimeout(Duration.ofSeconds(65));
+        factory.setReadTimeout(Duration.ofSeconds(70));
         this.restClient = RestClient.builder()
                 .baseUrl(aiBaseUrl)
                 .requestFactory(factory)
@@ -50,6 +59,7 @@ public class AiProxyService {
     public Map<String, Object> explainOrder(String merchantId, String orderId, String viewMode) {
         String normalizedMode = "owner".equalsIgnoreCase(viewMode) ? "owner" : "accountant";
         OrderDetailResponse detail = orderEvidenceService.getOrderDetail(merchantId, orderId);
+        Map<String, Object> dynamicContext = orderEvidenceService.buildAiExplainDynamicContext(merchantId, orderId);
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("orderId", detail.orderId());
@@ -73,11 +83,13 @@ public class AiProxyService {
         payload.put("changesBooks", detail.changesBooks());
         payload.put("contractInfo", detail.contractInfo());
         payload.put("ownerTeamAndSla", detail.ownerTeamAndSla());
+        payload.putAll(dynamicContext);
         payload.put("evidenceRecords", detail.evidenceRecords());
 
         try {
             Map<String, Object> aiResp = restClient.post()
                     .uri("/internal/explain")
+                    .header("X-Active-Merchant-Id", merchantId)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(payload)
                     .retrieve()
@@ -91,6 +103,7 @@ public class AiProxyService {
 
         OrderDetailResponse.AiExplainBlockDto fallbackBlock =
                 "owner".equals(normalizedMode) ? detail.aiExplainOwner() : detail.aiExplainAccountant();
+        boolean noAction = "IN_TRANSIT".equals(detail.rootCauseCode()) || "NONE".equals(detail.rootCauseCode());
         Map<String, Object> fallback = new LinkedHashMap<>();
         fallback.put("orderId", detail.orderId());
         fallback.put("merchantId", detail.merchantId());
@@ -103,11 +116,12 @@ public class AiProxyService {
         fallback.put("isInTransit", detail.isInTransit());
         fallback.put("approvalRequiredLevels", detail.approvalRequiredLevels());
         fallback.put("changesBooks", detail.changesBooks());
-        fallback.put("proposalStatus", detail.isInTransit() ? "NO_ACTION" : "PROPOSED");
+        fallback.put("proposalStatus", noAction ? "NO_ACTION" : "PROPOSED");
         fallback.put("causeVi", fallbackBlock != null ? fallbackBlock.cause() : "");
         fallback.put("proposalVi", fallbackBlock != null ? fallbackBlock.proposal() : "");
         fallback.put("draftText", detail.draftText());
-        fallback.put("evidenceRefs", List.of(detail.orderId()));
+        fallback.put("evidenceRefs", collectAllEvidenceRefs(detail.evidenceRecords(), detail.orderId()));
+        fallback.put("requiredAttachments", List.of());
         fallback.put("modelUsed", "backend-deterministic-fallback");
         fallback.put("cached", false);
         fallback.put("fallbackUsed", true);
@@ -120,6 +134,8 @@ public class AiProxyService {
         MerchantDashboardResponse dash = merchantKpiService.getDashboard(merchantId, "accountant");
         MerchantDashboardResponse.MerchantOptionDto merchant = dash.merchant();
         MerchantDashboardResponse.DashboardKpiSummaryDto kpi = dash.kpi();
+        Map<String, Object> dynamicContext = merchantKpiService.getChannelAdviceDynamicContext(merchantId);
+        boolean consentGranted = consentService.getConsentStatus(merchantId).consentGranted();
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("merchantId", merchant.merchantId());
@@ -141,6 +157,7 @@ public class AiProxyService {
         payload.put("greenAmountVnd", kpi.greenAmountVnd());
         payload.put("inTransitCount", kpi.greenCount());
         payload.put("channelBreakdown", kpi.channelBreakdown());
+        payload.putAll(dynamicContext);
         payload.put("salesVsNonSales", kpi.salesVsNonSales());
         payload.put("rmRiskSignals", kpi.rmRiskSignals());
         payload.put("userPrompt", userPrompt == null ? "" : userPrompt);
@@ -177,37 +194,40 @@ public class AiProxyService {
             }
         }
 
-        long verifiedRevenueVnd = kpi.salesVsNonSales() != null
-                ? kpi.salesVsNonSales().salesBankInflowVnd()
-                : kpi.totalRevenueVnd();
+        Long verifiedRevenueVnd = consentGranted
+                ? consentService.getVerifiedRevenue(merchantId).netVerifiedRevenueVnd()
+                : null;
         String nonSalesFilteredLabel = "Các dòng phi doanh thu";
         if (kpi.salesVsNonSales() != null) {
             long capInj = kpi.salesVsNonSales().nonSalesCapitalInjectionVnd();
             if (capInj > 0) {
                 nonSalesFilteredLabel = String.format(
-                        "%d dòng non-sales (%.2f%% sao kê, gồm %,dđ góp vốn ngoài bán hàng)",
+                        Locale.US,
+                        "%d dòng non-sales (%.2f%% sao kê, gồm %sđ góp vốn ngoài bán hàng)",
                         kpi.salesVsNonSales().nonSalesCount(),
                         kpi.salesVsNonSales().nonSalesSharePercent(),
-                        capInj
-                ).replace(',', '.');
+                        formatThousandsDot(capInj)
+                );
             } else {
                 nonSalesFilteredLabel = String.format(
+                        Locale.US,
                         "%d dòng non-sales (%.2f%% sao kê)",
                         kpi.salesVsNonSales().nonSalesCount(),
                         kpi.salesVsNonSales().nonSalesSharePercent()
-                ).replace(',', '.');
+                );
             }
         }
 
         List<Map<String, Object>> vpbankProducts = new ArrayList<>();
         String aiRecommendation = "Hệ thống đã tổng hợp KPI kênh từ Engine và sẵn sàng đề xuất chuyển đổi VPBank Alternative (§6.3).";
+        boolean guardrailBlocked = aiResp != null && Boolean.TRUE.equals(aiResp.get("guardrailBlocked"));
         if (aiResp != null) {
             Object exec = aiResp.get("executiveSummaryVi");
             if (exec != null && !exec.toString().isBlank()) {
                 aiRecommendation = exec.toString();
             }
             Object alts = aiResp.get("vpbankAlternatives");
-            if (alts instanceof List<?> altList) {
+            if (!guardrailBlocked && alts instanceof List<?> altList) {
                 for (Object itemObj : altList) {
                     if (itemObj instanceof Map<?, ?> rawItem) {
                         Map<String, Object> card = new LinkedHashMap<>();
@@ -219,13 +239,14 @@ public class AiProxyService {
                         card.put("feeHighlight", String.valueOf(rawItem.get("publicFee20260801")));
                         card.put("feeSubtext", String.valueOf(rawItem.get("assumptionNotes")));
                         card.put("description", String.valueOf(rawItem.get("comparisonVi")));
+                        card.put("whatWouldMakeVpbankBetterVi", rawItem.get("whatWouldMakeVpbankBetterVi"));
                         vpbankProducts.add(card);
                     }
                 }
             }
         }
 
-        if (vpbankProducts.isEmpty()) {
+        if (!guardrailBlocked && vpbankProducts.isEmpty()) {
             boolean hasWeb = kpi.channelBreakdown() != null && kpi.channelBreakdown().stream()
                     .anyMatch(c -> "WEB".equalsIgnoreCase(c.channelCode()));
             vpbankProducts.add(Map.of(
@@ -290,6 +311,48 @@ public class AiProxyService {
             result.put("latencyMs", 0.5);
         }
         return result;
+    }
+
+    private List<String> collectAllEvidenceRefs(EvidenceRecordsDto ev, String orderId) {
+        if (ev == null) {
+            return List.of(orderId);
+        }
+        Set<String> refs = new LinkedHashSet<>();
+        addNonBlank(refs, ev.orderId());
+        addAllNonBlank(refs, ev.paymentIds());
+        addAllNonBlank(refs, ev.shipmentIds());
+        addAllNonBlank(refs, ev.refundIds());
+        addAllNonBlank(refs, ev.settlementIds());
+        addAllNonBlank(refs, ev.bankStatementIds());
+        addAllNonBlank(refs, ev.glJournalIds());
+        if (ev.arOrderId() != null && !ev.arOrderId().isBlank()) {
+            refs.add("AR-" + ev.arOrderId().strip());
+        }
+        addAllNonBlank(refs, ev.ticketIds());
+        if (refs.isEmpty()) {
+            refs.add(orderId);
+        }
+        return List.copyOf(refs);
+    }
+
+    private void addAllNonBlank(Set<String> target, List<String> values) {
+        if (values != null) {
+            for (String v : values) {
+                addNonBlank(target, v);
+            }
+        }
+    }
+
+    private void addNonBlank(Set<String> target, String value) {
+        if (value != null && !value.isBlank()) {
+            target.add(value.strip());
+        }
+    }
+
+    private String formatThousandsDot(long amount) {
+        DecimalFormatSymbols symbols = new DecimalFormatSymbols(Locale.GERMAN);
+        symbols.setGroupingSeparator('.');
+        return new DecimalFormat("#,##0", symbols).format(amount);
     }
 }
 

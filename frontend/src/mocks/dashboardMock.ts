@@ -36,9 +36,9 @@ export const MOCK_DASHBOARDS: Record<MerchantId, MerchantDashboardData> = {
         buyerNameMasked: '[BUYER_NAME_MASKED]',
         buyerPhoneMasked: '[PHONE_MASKED]',
         shipAddressMasked: '[ADDRESS_MASKED]',
-        accountantSummary: 'VNPAY thu trùng PAY-000368 & PAY-000369 (đã trừ phí 8.193đ). Chưa ghi tạm giữ TK 3387.',
+        accountantSummary: 'VNPAY thu trùng PAY-000368 & PAY-000369 (đã trừ phí 8.193đ). Chưa ghi tạm giữ TK 3388.',
         ownerSummary: 'Khách bị trừ tiền 2 lần cho cùng 1 đơn (dư 922.807đ). Cần xác nhận hoàn tiền cho khách trong 24h.',
-        ctaLabelAccountant: 'Xem & Hoàn tiền (→ Màn 2)',
+        ctaLabelAccountant: 'Xem & Hoàn tiền',
         ctaLabelOwner: 'Xem & Hoàn tiền khách →',
       },
       {
@@ -106,7 +106,7 @@ export const MOCK_DASHBOARDS: Record<MerchantId, MerchantDashboardData> = {
         shipAddressMasked: '[ADDRESS_MASKED]',
         accountantSummary: 'COD đã giao trước lễ 02/09 nhưng J&T chưa đối soát trả tiền.',
         ownerSummary: 'Đơn giao qua J&T đã quá hạn 78 ngày nhưng chưa nhận được tiền thu hộ.',
-        ctaLabelAccountant: 'Xem & Đề xuất (→ Màn 2)',
+        ctaLabelAccountant: 'Xem & Đề xuất',
         ctaLabelOwner: 'Xem & Đòi tiền →',
       },
       {
@@ -125,7 +125,7 @@ export const MOCK_DASHBOARDS: Record<MerchantId, MerchantDashboardData> = {
         shipAddressMasked: '[ADDRESS_MASKED]',
         accountantSummary: 'Lệch ghi nhận phí trên sổ kế toán (TK 642/131), tiền thực nhận đã đủ.',
         ownerSummary: 'Tiền đã về đủ, chỉ lệch ghi nhận phí nội bộ cần kiểm tra lại sổ.',
-        ctaLabelAccountant: 'Xem & Chỉnh sổ (→ Màn 2)',
+        ctaLabelAccountant: 'Xem & Chỉnh sổ',
         ctaLabelOwner: 'Xem & Xác nhận →',
       },
       {
@@ -201,7 +201,7 @@ export const MOCK_DASHBOARDS: Record<MerchantId, MerchantDashboardData> = {
           'MoMo đã thanh toán đủ 135.930đ theo biểu phí mới 1,50% (từ 15/10/2026). Sổ cũ áp phí 1,10% lệch 552đ (Nợ 642 / Có 131), TKT-000049 claim=0.',
         ownerSummary:
           'Đơn 138.000đ đã về đủ 135.930đ (đúng phí mới 1,50%). Sổ cũ tính nhầm phí 1,10% nên lệch 552đ — không cần khiếu nại MoMo, chỉ cập nhật lại sổ.',
-        ctaLabelAccountant: 'Xem & Chỉnh sổ (→ Màn 2)',
+        ctaLabelAccountant: 'Xem & Chỉnh sổ',
         ctaLabelOwner: 'Xem & Xác nhận →',
       },
       {
@@ -221,7 +221,7 @@ export const MOCK_DASHBOARDS: Record<MerchantId, MerchantDashboardData> = {
         accountantSummary: 'Phiếu TKT-000194 ghi nhận lệch bút toán chi phí POS trên sổ (TK 642/131).',
         ownerSummary:
           'Đơn 85.000đ đang có phiếu kiểm tra TKT-000194 — bấm để xem chi tiết chứng từ và xác nhận cập nhật sổ theo dõi.',
-        ctaLabelAccountant: 'Xem & Chỉnh sổ (→ Màn 2)',
+        ctaLabelAccountant: 'Xem & Chỉnh sổ',
         ctaLabelOwner: 'Xem chi tiết →',
       },
     ],

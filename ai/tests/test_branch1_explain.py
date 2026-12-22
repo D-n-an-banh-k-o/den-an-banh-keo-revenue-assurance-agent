@@ -316,3 +316,61 @@ def test_pii_guard_catches_camelcase_keys_and_address_line() -> None:
     assert masked["payerAccountNo"] == "[ACCOUNT_MASKED]"
     assert "[ADDRESS_MASKED]" in masked["note"]
     assert_zero_pii(masked)
+
+
+def test_branch1_vnd_grounding_tenant_403_and_none_no_action(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 1) X-Active-Merchant-Id mismatch on /internal/explain -> HTTP 403
+    base_payload = {
+        "orderId": "ORD-00999",
+        "merchantId": "MCH-018",
+        "viewMode": "accountant",
+        "rootCauseCode": "NONE",
+        "priorityTier": "P4",
+        "openExposureVnd": 0,
+        "isInTransit": False,
+        "isException": False,
+        "approvalRequiredLevels": 0,
+        "changesBooks": False,
+        "evidenceRecords": {"orderId": "ORD-00999", "merchantId": "MCH-018"},
+    }
+    resp_403 = client.post(
+        "/internal/explain",
+        json=base_payload,
+        headers={"X-Active-Merchant-Id": "MCH-011"},
+    )
+    assert resp_403.status_code == 403
+
+    # 2) rootCauseCode == "NONE" -> proposalStatus == "NO_ACTION"
+    monkeypatch.setenv("GEMINI_API_KEY", "your_gemini_api_key_here")
+    resp_none = client.post("/internal/explain", json=base_payload)
+    assert resp_none.status_code == 200
+    assert resp_none.json()["proposalStatus"] == "NO_ACTION"
+
+    # 3) Ungrounded VND number in LLM output triggers deterministic fallback
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-vnd-grounding")
+    bad_vnd_json = json.dumps(
+        {
+            "cause_vi": "Đơn bị lệch 999.999đ không có trong JSON.",
+            "proposal_vi": "Đề xuất chờ duyệt.",
+            "draft_text": "[DRAFT - CHỜ DUYỆT]",
+            "evidence_refs": ["ORD-00999"],
+            "required_attachments": [],
+        },
+        ensure_ascii=False,
+    )
+
+    class _FakeInteractions:
+        def create(self, **kwargs):  # type: ignore[no-untyped-def]
+            return SimpleNamespace(output_text=bad_vnd_json)
+
+    class _FakeClient:
+        def __init__(self, **kwargs):  # type: ignore[no-untyped-def]
+            self.interactions = _FakeInteractions()
+
+    from app import gemini_client
+
+    monkeypatch.setattr(gemini_client.genai, "Client", _FakeClient)
+    err_payload = {**base_payload, "rootCauseCode": "COD_NOT_REMITTED", "isException": True, "openExposureVnd": 418460, "approvalRequiredLevels": 1}
+    resp_fb = client.post("/internal/explain", json=err_payload)
+    assert resp_fb.status_code == 200
+    assert resp_fb.json()["fallbackUsed"] is True
