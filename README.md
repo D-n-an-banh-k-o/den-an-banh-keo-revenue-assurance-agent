@@ -1,6 +1,6 @@
 # AI Merchant Revenue Assurance Agent
 
-> **Hack4Biz Season 1 · Round 2 · Topic 2 (VPBank)** — Đội **Đến Ăn Bánh Kẹo**
+> **Hack4Biz Season 1 · Round 2 · Topic 2 (VPBank)** — Đội **Đến Ăn Bánh Kẹo** · 🌐 **Tiếng Việt** | [English](README.en.md)
 >
 > ![Java 21](https://img.shields.io/badge/Java-21-007396?logo=openjdk&logoColor=white)
 > ![Spring Boot 3.4](https://img.shields.io/badge/Spring%20Boot-3.4.1-6DB33F?logo=springboot&logoColor=white)
