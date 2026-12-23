@@ -1,6 +1,13 @@
 import { CheckCircle2, Clock, Lock } from 'lucide-react';
 import type { DashboardOrderItem, ViewMode } from '../types/revenue';
-import { formatVnd } from '../utils/format';
+import {
+  formatChannelProviderOnly,
+  formatMaskedDisplay,
+  formatRootCauseBadge,
+  formatVnd,
+  humanizeCtaLabel,
+  humanizeOverviewSummary,
+} from '../utils/format';
 
 interface ActionBucketsProps {
   orders: DashboardOrderItem[];
@@ -55,18 +62,18 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
                               : 'bg-amber-100 text-amber-900'
                           }`}
                         >
-                          {order.channelOrProvider}
+                          {formatChannelProviderOnly(order.channelOrProvider)}
                         </span>
                         <span className="tabular-nums text-[13px] font-semibold text-slate-800">
                           {formatVnd(order.openExposureVnd, { showPlus: true })}
                         </span>
                       </div>
                       <p className="text-[13px] text-slate-700 leading-relaxed">
-                        • Khách{' '}
-                        <span className="rounded border border-dashed border-amber-400 bg-amber-50 px-1.5 py-0.5 font-mono text-[13px] font-semibold text-amber-900">
-                          {order.buyerNameMasked}
+                        • Khách hàng{' '}
+                        <span className="rounded border border-dashed border-amber-400 bg-amber-50 px-1.5 py-0.5 text-[13px] font-semibold text-amber-900">
+                          {formatMaskedDisplay(order.buyerNameMasked, 'buyer')}
                         </span>
-                        : {order.ownerSummary}
+                        : {humanizeOverviewSummary(order.ownerSummary)}
                       </p>
                     </div>
 
@@ -75,7 +82,7 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
                       onClick={() => onInspectOrder(order.orderId)}
                       className="shrink-0 rounded-lg bg-slate-900 px-4 py-2 text-[13px] font-semibold text-white hover:bg-slate-800"
                     >
-                      {order.ctaLabelOwner}
+                      {humanizeCtaLabel(order.ctaLabelOwner)}
                     </button>
                   </article>
                 ))}
@@ -100,7 +107,7 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
                       <span className="text-slate-700">— {order.ownerSummary}</span>
                       {order.graceNote && (
                         <div className="mt-0.5 text-[13px] font-medium text-emerald-800">
-                          {order.graceNote}
+                          {humanizeOverviewSummary(order.graceNote)}
                         </div>
                       )}
                     </div>
@@ -111,7 +118,7 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
                       className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-100 px-3 py-1.5 text-[13px] font-medium text-slate-500"
                     >
                       <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{order.ctaLabelOwner}</span>
+                      <span>{humanizeCtaLabel(order.ctaLabelOwner)}</span>
                     </button>
                   </div>
                 ))}
@@ -120,7 +127,7 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
           </div>
 
           <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-[13px] text-slate-500">
-            <span>*Đơn cần sửa sổ cần 2 người xác nhận (Chủ hộ + Kế toán dịch vụ [Assumption]).</span>
+            <span>*Đơn cần điều chỉnh sổ sách cần 2 người xác nhận (Chủ hộ &amp; Kế toán dịch vụ).</span>
           </div>
         </div>
       </section>
@@ -130,15 +137,15 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
   // Chế độ Kế toán (Màn 1A): 3 Giỏ Hành động song song (Đỏ P1 / Vàng P2–P3 / Xanh IN_TRANSIT)
   return (
     <section aria-label="3 Giỏ Hành động" className="grid flex-1 grid-cols-1 items-start gap-4 xl:grid-cols-3">
-      {/* GIỎ ĐỎ — P1 (Customer-Money-First, luôn ghim đầu) */}
+      {/* GIỎ ĐỎ — Ưu tiên 1 (Hoàn tiền khách trước) */}
       <div className="flex flex-col rounded-xl border border-red-200 bg-white">
         <div className="flex items-center justify-between border-b border-red-100 bg-red-50/70 px-4 py-3 rounded-t-xl">
           <div className="flex items-center gap-2">
             <span className="h-2.5 w-2.5 rounded-full bg-red-600" aria-hidden="true" />
-            <h2 className="text-[14px] font-bold text-red-900">GIỎ ĐỎ — P1</h2>
+            <h2 className="text-[14px] font-bold text-red-900">GIỎ ĐỎ — Ưu tiên 1</h2>
           </div>
           <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-[13px] font-semibold text-red-800">
-            {redOrders.length} đơn • Tiền khách #1
+            {redOrders.length} đơn • Hoàn khách trước
           </span>
         </div>
 
@@ -169,13 +176,13 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-[13px]">
                   <span className="rounded bg-red-100 px-2 py-0.5 font-semibold text-red-800">
-                    P1 • {order.rootCauseCode}
+                    {formatRootCauseBadge(order.priorityTier, order.rootCauseCode)}
                   </span>
-                  <span className="text-slate-600">{order.channelOrProvider}</span>
+                  <span className="text-slate-600">{formatChannelProviderOnly(order.channelOrProvider)}</span>
                 </div>
-                <p className="text-[13px] text-slate-700">{order.accountantSummary}</p>
+                <p className="text-[13px] text-slate-700">{humanizeOverviewSummary(order.accountantSummary)}</p>
                 <div className="flex items-center justify-between text-[13px] text-slate-600">
-                  <span>Khách: {order.buyerNameMasked}</span>
+                  <span>Khách hàng: {formatMaskedDisplay(order.buyerNameMasked, 'buyer')}</span>
                   <span className="font-medium text-red-800">
                     Duyệt {order.approvalRequiredLevels} cấp
                   </span>
@@ -185,7 +192,7 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
                   onClick={() => onInspectOrder(order.orderId)}
                   className="w-full rounded-lg bg-red-700 px-3 py-2 text-[13px] font-semibold text-white hover:bg-red-800"
                 >
-                  {order.ctaLabelAccountant}
+                  {humanizeCtaLabel(order.ctaLabelAccountant)}
                 </button>
               </article>
             ))
@@ -193,15 +200,15 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
         </div>
       </div>
 
-      {/* GIỎ VÀNG — P2 & P3 */}
+      {/* GIỎ VÀNG — Quá hạn & Lệch sổ */}
       <div className="flex flex-col rounded-xl border border-amber-200 bg-white">
         <div className="flex items-center justify-between border-b border-amber-100 bg-amber-50/70 px-4 py-3 rounded-t-xl">
           <div className="flex items-center gap-2">
             <span className="h-2.5 w-2.5 rounded-full bg-amber-500" aria-hidden="true" />
-            <h2 className="text-[14px] font-bold text-amber-950">GIỎ VÀNG — P2 &amp; P3</h2>
+            <h2 className="text-[14px] font-bold text-amber-950">GIỎ VÀNG — Cần xử lý</h2>
           </div>
           <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[13px] font-semibold text-amber-900">
-            {yellowOrders.length} đơn cần xử lý
+            {yellowOrders.length} đơn quá hạn / lệch sổ
           </span>
         </div>
 
@@ -238,13 +245,13 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
                         : 'bg-purple-100 text-purple-900'
                     }`}
                   >
-                    {order.priorityTier} • {order.rootCauseCode}
+                    {formatRootCauseBadge(order.priorityTier, order.rootCauseCode)}
                   </span>
-                  <span className="text-slate-600">{order.channelOrProvider}</span>
+                  <span className="text-slate-600">{formatChannelProviderOnly(order.channelOrProvider)}</span>
                 </div>
-                <p className="text-[13px] text-slate-700">{order.accountantSummary}</p>
+                <p className="text-[13px] text-slate-700">{humanizeOverviewSummary(order.accountantSummary)}</p>
                 <div className="flex items-center justify-between text-[13px] text-slate-600">
-                  <span>Khách: {order.buyerNameMasked}</span>
+                  <span>Khách hàng: {formatMaskedDisplay(order.buyerNameMasked, 'buyer')}</span>
                   <span className="font-medium text-slate-800">
                     Duyệt {order.approvalRequiredLevels} cấp
                   </span>
@@ -254,7 +261,7 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
                   onClick={() => onInspectOrder(order.orderId)}
                   className="w-full rounded-lg bg-slate-900 px-3 py-2 text-[13px] font-semibold text-white hover:bg-slate-800"
                 >
-                  {order.ctaLabelAccountant}
+                  {humanizeCtaLabel(order.ctaLabelAccountant)}
                 </button>
               </article>
             ))
@@ -262,15 +269,15 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
         </div>
       </div>
 
-      {/* GIỎ XANH — P4 IN_TRANSIT (Chống báo động giả, khóa cứng nút khiếu nại) */}
+      {/* GIỎ XANH — Đang chờ quyết toán (khóa cứng nút khiếu nại) */}
       <div className="flex flex-col rounded-xl border border-emerald-200 bg-white">
         <div className="flex items-center justify-between border-b border-emerald-100 bg-emerald-50/70 px-4 py-3 rounded-t-xl">
           <div className="flex items-center gap-2">
             <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" aria-hidden="true" />
-            <h2 className="text-[14px] font-bold text-emerald-950">GIỎ XANH — P4</h2>
+            <h2 className="text-[14px] font-bold text-emerald-950">GIỎ XANH — Đang về</h2>
           </div>
           <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[13px] font-semibold text-emerald-900">
-            {greenOrders.length} đơn • IN_TRANSIT
+            {greenOrders.length} đơn • Đang chờ về
           </span>
         </div>
 
@@ -297,11 +304,11 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
                   <span className="rounded bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-900">
                     Đang về bình thường
                   </span>
-                  <span className="text-slate-600">{order.channelOrProvider}</span>
+                  <span className="text-slate-600">{formatChannelProviderOnly(order.channelOrProvider)}</span>
                 </div>
                 <div className="flex items-start gap-2 rounded-lg bg-white/80 p-2.5 text-[13px] text-emerald-900 border border-emerald-200/70">
                   <Clock className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
-                  <span>{order.graceNote ?? 'Chưa cần hành động, chờ đến hạn quyết toán.'}</span>
+                  <span>{humanizeOverviewSummary(order.graceNote ?? 'Chưa cần hành động, chờ đến hạn quyết toán.')}</span>
                 </div>
                 <button
                   type="button"
@@ -310,7 +317,7 @@ export function ActionBuckets({ orders, viewMode, onInspectOrder }: ActionBucket
                   className="flex w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-[13px] font-medium text-slate-500"
                 >
                   <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{order.ctaLabelAccountant}</span>
+                  <span>{humanizeCtaLabel(order.ctaLabelAccountant)}</span>
                 </button>
               </article>
             ))

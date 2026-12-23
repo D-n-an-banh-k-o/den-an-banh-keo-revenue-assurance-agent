@@ -11,6 +11,7 @@ import {
 import type { ReactNode } from 'react';
 import { MERCHANT_OPTIONS } from '../constants/merchants';
 import type { MerchantId, MerchantOption, NavScreen, ViewMode } from '../types/revenue';
+import { formatMaskedDisplay } from '../utils/format';
 
 interface AppShellProps {
   activeMerchantId: MerchantId;
@@ -55,7 +56,7 @@ export function AppShell({
     },
     {
       id: 'audit',
-      label: '2. Nhật ký KT',
+      label: '2. Nhật ký Kiểm toán',
       icon: <BookOpenCheck className="h-4 w-4 shrink-0" />,
       trailing: <Lock className="h-4 w-4 text-amber-600 shrink-0" aria-label="Chỉ đọc" />,
     },
@@ -78,10 +79,10 @@ export function AppShell({
             </div>
             <div>
               <div className="font-bold text-slate-900 text-[17px] leading-tight">
-                Revenue Assurance
+                Quản lý Dòng tiền
               </div>
               <div className="text-[13px] text-slate-500">
-                Đối soát &amp; Bảo vệ Dòng tiền
+                Đối soát &amp; Bảo vệ Doanh thu
               </div>
             </div>
           </div>
@@ -149,16 +150,16 @@ export function AppShell({
             <button
               type="button"
               onClick={onSimulateCrossTenant403}
-              title="Bấm để kiểm tra chặn truy cập chéo 403 Forbidden"
+              title="Bấm để kiểm tra cơ chế chặn xem chéo giữa các cửa hàng"
               className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-[13px] font-semibold text-emerald-800 hover:bg-emerald-100"
             >
               <UserCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Tenant: {activeMerchantId} (403 Guard)</span>
+              <span>Cửa hàng: {activeMerchantId} (Khóa xem chéo)</span>
             </button>
 
             <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-1.5 text-[13px] font-semibold text-amber-900">
               <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Zero-PII ON</span>
+              <span>Ẩn thông tin nhạy cảm: BẬT</span>
             </span>
 
             <span className="whitespace-nowrap text-[13px] text-slate-600">
@@ -204,17 +205,17 @@ export function AppShell({
           <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/80 p-4 text-[14px] text-slate-700">
             <div className="flex items-center gap-2 font-bold text-slate-900 text-[15px]">
               <AlertOctagon className="h-4 w-4 text-emerald-700 shrink-0" aria-hidden="true" />
-              <span>{viewMode === 'owner' ? 'Chế độ Chủ shop' : 'Chốt chặn #5'}</span>
+              <span>{viewMode === 'owner' ? 'Chế độ Chủ shop' : 'Bảo vệ dữ liệu cửa hàng'}</span>
             </div>
             <p className="mt-2 text-[13px] text-slate-600 leading-relaxed">
               {viewMode === 'owner'
                 ? 'Ẩn toàn bộ mã tài khoản kế toán, dùng ngôn ngữ đời thường.'
-                : `Khóa phạm vi theo ${currentMerchant.merchantId}. Truy vấn chéo trả 403.`}
+                : `Chỉ hiển thị dữ liệu của ${currentMerchant.merchantId}, tự động chặn xem chéo cửa hàng khác.`}
             </p>
             <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-200 pt-2.5 text-[13px]">
-              <span className="font-medium text-slate-500">STK:</span>
-              <span className="rounded border border-dashed border-amber-400 bg-amber-50 px-2 py-0.5 font-mono text-[13px] font-semibold text-amber-900">
-                {currentMerchant.accountMasked}
+              <span className="font-medium text-slate-500">Số TK:</span>
+              <span className="rounded border border-dashed border-amber-400 bg-amber-50 px-2 py-0.5 text-[13px] font-semibold text-amber-900">
+                {formatMaskedDisplay(currentMerchant.accountMasked, 'account')}
               </span>
             </div>
           </div>

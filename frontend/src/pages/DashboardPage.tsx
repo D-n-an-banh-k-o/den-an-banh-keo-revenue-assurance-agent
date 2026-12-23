@@ -1,5 +1,5 @@
 import type { MerchantDashboardData, ViewMode } from '../types/revenue';
-import { formatVnd } from '../utils/format';
+import { formatMaskedDisplay, formatVnd } from '../utils/format';
 import { ActionBuckets } from '../components/ActionBuckets';
 
 interface DashboardPageProps {
@@ -46,7 +46,7 @@ export function DashboardPage({ data, viewMode, onInspectOrder }: DashboardPageP
           <div className="rounded-xl border border-red-200 bg-white p-4">
             <div className="flex items-center gap-1.5 text-[13px] font-medium text-red-800">
               <span className="h-2 w-2 rounded-full bg-red-600" aria-hidden="true" />
-              <span>Giỏ Đỏ (Nợ hoàn khách P1)</span>
+              <span>Giỏ Đỏ (Ưu tiên 1 — Hoàn khách)</span>
             </div>
             <div className="mt-1 tabular-nums text-[22px] font-bold text-red-700">
               {formatVnd(customerMoneyVnd)}
@@ -59,7 +59,7 @@ export function DashboardPage({ data, viewMode, onInspectOrder }: DashboardPageP
           <div className="rounded-xl border border-amber-200 bg-white p-4">
             <div className="flex items-center gap-1.5 text-[13px] font-medium text-amber-800">
               <span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden="true" />
-              <span>Giỏ Vàng (Phải thu về shop)</span>
+              <span>Giỏ Vàng (Quá hạn &amp; Lệch sổ)</span>
             </div>
             <div className="mt-1 tabular-nums text-[22px] font-bold text-amber-700">
               {formatVnd(merchantReceivableVnd, { showPlus: true })}
@@ -70,7 +70,7 @@ export function DashboardPage({ data, viewMode, onInspectOrder }: DashboardPageP
           <div className="rounded-xl border border-emerald-200 bg-white p-4">
             <div className="flex items-center gap-1.5 text-[13px] font-medium text-emerald-800">
               <span className="h-2 w-2 rounded-full bg-emerald-600" aria-hidden="true" />
-              <span>Giỏ Xanh (Đang về)</span>
+              <span>Giỏ Xanh (Đang chờ tiền về)</span>
             </div>
             <div className="mt-1 tabular-nums text-[22px] font-bold text-emerald-700">
               {formatVnd(kpi.greenAmountVnd)}
@@ -142,7 +142,7 @@ export function DashboardPage({ data, viewMode, onInspectOrder }: DashboardPageP
               <span>
                 <span className="text-slate-500">Phí hiệu dụng: </span>
                 <strong className="tabular-nums font-bold text-slate-900">
-                  {kpi.effectiveFeeBps} bps
+                  {(kpi.effectiveFeeBps / 100).toFixed(2).replace('.', ',')}% ({kpi.effectiveFeeBps} bps)
                 </strong>
               </span>
             )}
@@ -168,17 +168,17 @@ export function DashboardPage({ data, viewMode, onInspectOrder }: DashboardPageP
             <div className="flex flex-wrap items-center gap-2 text-[12px]">
               <span className="font-semibold text-slate-600">Tuổi nợ:</span>
               <span className="rounded-md bg-slate-100 px-2 py-0.5 tabular-nums text-slate-700">
-                0–7n: <strong>{kpi.ageingBuckets.bucket0To7DaysCount}</strong>
+                0–7 ngày: <strong>{kpi.ageingBuckets.bucket0To7DaysCount}</strong>
               </span>
               <span className="rounded-md bg-slate-100 px-2 py-0.5 tabular-nums text-slate-700">
-                8–30n: <strong>{kpi.ageingBuckets.bucket8To30DaysCount}</strong>
+                8–30 ngày: <strong>{kpi.ageingBuckets.bucket8To30DaysCount}</strong>
               </span>
               <span className="rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 tabular-nums text-amber-900">
-                31–60n: <strong>{kpi.ageingBuckets.bucket31To60DaysCount}</strong> (
+                31–60 ngày: <strong>{kpi.ageingBuckets.bucket31To60DaysCount}</strong> (
                 {formatVnd(kpi.ageingBuckets.bucket31To60DaysVnd)})
               </span>
               <span className="rounded-md bg-red-50 border border-red-200 px-2 py-0.5 tabular-nums text-red-800">
-                &gt;60n: <strong>{kpi.ageingBuckets.bucketOver60DaysCount}</strong> (
+                &gt;60 ngày: <strong>{kpi.ageingBuckets.bucketOver60DaysCount}</strong> (
                 {formatVnd(kpi.ageingBuckets.bucketOver60DaysVnd)})
               </span>
             </div>
@@ -219,8 +219,8 @@ export function DashboardPage({ data, viewMode, onInspectOrder }: DashboardPageP
         </div>
         <div className="flex items-center gap-2 text-[13px] text-slate-600">
           <span>Đã tách khỏi doanh thu •</span>
-          <span className="rounded border border-amber-300 bg-white px-2 py-0.5 font-mono text-[13px] text-amber-900">
-            {nonSalesAccountMasked}
+          <span className="rounded border border-amber-300 bg-white px-2 py-0.5 text-[13px] font-medium text-amber-900">
+            TK: {formatMaskedDisplay(nonSalesAccountMasked, 'account')}
           </span>
         </div>
       </section>
